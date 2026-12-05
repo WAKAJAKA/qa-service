@@ -22,9 +22,7 @@ def test_valid_question_and_context(monkeypatch, caplog):
         return "Ответ: Возврат возможен в течение 14 дней."
 
     monkeypatch.setattr(client, "ask_model", stub)
-    resp = test_client.post(
-        "/process", json={"question": "Возврат?", "context": "14 дней."}
-    )
+    resp = test_client.post("/process", json={"question": "Возврат?", "context": "14 дней."})
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok" and 0 < len(data["answer"]) <= 200
@@ -54,18 +52,13 @@ def test_model_unavailable_degraded(monkeypatch, caplog):
         raise ModelUnavailableError("timeout")
 
     monkeypatch.setattr(client, "ask_model", fail)
-    resp = test_client.post(
-        "/process", json={"question": "Какой статус?", "context": "Активен"}
-    )
+    resp = test_client.post("/process", json={"question": "Какой статус?", "context": "Активен"})
     assert resp.status_code == 200
     assert resp.json() == {
         "answer": "Сервис временно не может ответить на вопрос.",
         "status": "degraded",
     }
-    assert any(
-        r.levelname == "ERROR" and "вызов_модели" in r.message
-        for r in caplog.records
-    )
+    assert any(r.levelname == "ERROR" and "вызов_модели" in r.message for r in caplog.records)
 
 
 def test_context_cache_key_and_empty_context(monkeypatch):

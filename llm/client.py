@@ -64,9 +64,7 @@ async def ask_model(
     for attempt in range(1, max_retries + 1):
         try:
             async with httpx.AsyncClient(timeout=timeout) as http_client:
-                response = await http_client.post(
-                    url, headers=headers, json=payload
-                )
+                response = await http_client.post(url, headers=headers, json=payload)
                 response.raise_for_status()
                 data = response.json()
                 return str(data["choices"][0]["message"]["content"])

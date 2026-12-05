@@ -38,24 +38,13 @@ class QARequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(
-        description=(
-            "Вопрос пользователя. Строка от 3 до 2000 символов. "
-            "Пробелы по краям обрезаются."
-        ),
+        description=("Вопрос пользователя. Строка от 3 до 2000 символов. Пробелы по краям обрезаются."),
         examples=["Какой адрес электронной почты у отдела продаж?"],
     )
     context: str | None = Field(
         default="",
-        description=(
-            "Справочный текст для формирования ответа. "
-            "Максимум 4000 символов. Может быть пустым."
-        ),
-        examples=[
-            (
-                "Отдел продаж: sales@example.com\n"
-                "Отдел поддержки: support@example.com"
-            )
-        ],
+        description=("Справочный текст для формирования ответа. Максимум 4000 символов. Может быть пустым."),
+        examples=[("Отдел продаж: sales@example.com\nОтдел поддержки: support@example.com")],
     )
 
     @field_validator("question", mode="before")
@@ -90,9 +79,7 @@ async def request_logging_middleware(request: Request, call_next):
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(
-    request: Request, exc: RequestValidationError
-) -> JSONResponse:
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     req_id = getattr(request.state, "req_id", uuid.uuid4().hex[:12])
     errors = exc.errors()
     raw_msg = str(errors[0].get("msg", "")) if errors else ""
@@ -115,9 +102,7 @@ class QAResponse(BaseModel):
     """Успешный ответ."""
 
     answer: str = Field(description="Ответ на вопрос или «Не знаю»")
-    status: str = Field(
-        description='Статус: "ok" — успешно, "degraded" — модель недоступна'
-    )
+    status: str = Field(description='Статус: "ok" — успешно, "degraded" — модель недоступна')
 
 
 class ErrorResponse(BaseModel):
@@ -148,9 +133,7 @@ class ErrorResponse(BaseModel):
         "Если модель недоступна — статус «degraded» с fallback-сообщением."
     ),
 )
-async def process(
-    payload: QARequest, request: Request
-) -> JSONResponse:
+async def process(payload: QARequest, request: Request) -> JSONResponse:
     req_id = getattr(request.state, "req_id", uuid.uuid4().hex[:12])
     try:
         answer, status = await run_pipeline(

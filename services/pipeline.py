@@ -11,22 +11,16 @@ logger = logging.getLogger("qa_service")
 FALLBACK_ANSWER = "Сервис временно не может ответить на вопрос."
 
 
-async def run_pipeline(
-    question: str, context: str, req_id: str
-) -> tuple[str, str]:
+async def run_pipeline(question: str, context: str, req_id: str) -> tuple[str, str]:
     cached = get_cached(question, context, req_id)
     if cached is not None:
         return cached
 
     user_prompt = build_user_prompt(question, context)
-    logger.info(
-        "промпт_собран req_id=%s prompt_len=%d", req_id, len(user_prompt)
-    )
+    logger.info("промпт_собран req_id=%s prompt_len=%d", req_id, len(user_prompt))
 
     try:
-        raw_answer = await client.ask_model(
-            SYSTEM_PROMPT, user_prompt, req_id=req_id
-        )
+        raw_answer = await client.ask_model(SYSTEM_PROMPT, user_prompt, req_id=req_id)
     except ModelUnavailableError as exc:
         logger.error("вызов_модели req_id=%s event=%s", req_id, exc.reason)
         return FALLBACK_ANSWER, "degraded"

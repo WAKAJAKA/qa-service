@@ -10,9 +10,4 @@ SYSTEM_PROMPT = (
 
 
 def build_user_prompt(question: str, context: str) -> str:
-    return (
-        "--- КОНТЕКСТ ---\n"
-        f"{context}\n"
-        "--- КОНЕЦ КОНТЕКСТА ---\n\n"
-        f"Вопрос: {question}"
-    )
+    return f"--- КОНТЕКСТ ---\n{context}\n--- КОНЕЦ КОНТЕКСТА ---\n\nВопрос: {question}"

@@ -305,8 +305,8 @@ response = httpx.post(
     "http://localhost:8000/process",
     json={
         "question": "Какой адрес электронной почты у отдела продаж?",
-        "context": "Отдел продаж: sales@example.com\nОтдел поддержки: support@example.com"
-    }
+        "context": "Отдел продаж: sales@example.com\nОтдел поддержки: support@example.com",
+    },
 )
 
 data = response.json()
