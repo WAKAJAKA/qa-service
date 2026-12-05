@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 import httpx
@@ -8,6 +9,9 @@ from config.settings import (
     get_llm_timeout_seconds,
 )
 
+DEFAULT_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "3"))
+DEFAULT_RETRY_DELAY = float(os.environ.get("LLM_RETRY_DELAY", "1.0"))
+
 
 class ModelUnavailable(Exception):
     def __init__(self, reason: str = "недоступность") -> None:
@@ -15,7 +19,28 @@ class ModelUnavailable(Exception):
         super().__init__(reason)
 
 
-async def ask_model(system_prompt: str, user_prompt: str) -> str:
+def _should_retry(exc: BaseException) -> bool:
+    """Определяет, стоит ли повторять запрос."""
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    if isinstance(exc, httpx.RemoteProtocolError):
+        return True
+    if isinstance(exc, (ConnectionError, OSError)):
+        return True
+    return False
+
+
+async def ask_model(
+    system_prompt: str,
+    user_prompt: str,
+    max_retries: int | None = None,
+    retry_delay: float | None = None,
+) -> str:
+    if max_retries is None:
+        max_retries = DEFAULT_MAX_RETRIES
+    if retry_delay is None:
+        retry_delay = DEFAULT_RETRY_DELAY
+
     api_key = get_llm_api_key()
     base_url = get_llm_base_url()
     timeout = get_llm_timeout_seconds()
@@ -33,21 +58,36 @@ async def ask_model(system_prompt: str, user_prompt: str) -> str:
         ],
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as http_client:
-            response = await http_client.post(
-                url, headers=headers, json=payload
-            )
-            response.raise_for_status()
-            data = response.json()
-            return str(data["choices"][0]["message"]["content"])
-    except httpx.TimeoutException as exc:
-        raise ModelUnavailable("timeout") from exc
-    except (
-        httpx.HTTPError,
-        KeyError,
-        IndexError,
-        TypeError,
-        ValueError,
-    ) as exc:
-        raise ModelUnavailable("недоступность") from exc
+    last_exc: BaseException | None = None
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as http_client:
+                response = await http_client.post(
+                    url, headers=headers, json=payload
+                )
+                response.raise_for_status()
+                data = response.json()
+                return str(data["choices"][0]["message"]["content"])
+        except httpx.TimeoutException as exc:
+            last_exc = exc
+        except (
+            httpx.RemoteProtocolError,
+            ConnectionError,
+            OSError,
+            httpx.HTTPError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            last_exc = exc
+
+        if attempt < max_retries and _should_retry(last_exc):
+            await asyncio.sleep(retry_delay * attempt)
+        else:
+            break
+
+    if isinstance(last_exc, httpx.TimeoutException):
+        raise ModelUnavailable("timeout") from last_exc
+    raise ModelUnavailable("недоступность") from last_exc
