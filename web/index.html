@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QA Service — Помощник по контексту</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f4f6f9;
+            color: #1f2937;
+            display: flex;
+            justify-content: center;
+            padding: 32px 16px;
+        }
+
+        .card {
+            width: 100%;
+            max-width: 720px;
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 28px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+        }
+
+        .welcome {
+            background: #eff6ff;
+            border-left: 4px solid #2563eb;
+            padding: 14px 16px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+
+        .welcome h1 {
+            margin: 0 0 6px;
+            font-size: 20px;
+            color: #1e3a8a;
+        }
+
+        .welcome p {
+            margin: 0;
+            font-size: 14px;
+            color: #1e40af;
+            line-height: 1.45;
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+            font-size: 14px;
+            margin: 14px 0 6px;
+        }
+
+        textarea,
+        input[type="text"] {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            font-size: 14px;
+            font-family: inherit;
+        }
+
+        textarea {
+            min-height: 110px;
+            resize: vertical;
+        }
+
+        textarea:focus,
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #2563eb;
+        }
+
+        button {
+            margin-top: 16px;
+            padding: 11px 20px;
+            font-size: 15px;
+            font-weight: 600;
+            color: #ffffff;
+            background: #2563eb;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #93c5fd;
+            cursor: wait;
+        }
+
+        .answer-box {
+            margin-top: 22px;
+            padding: 16px;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+            background: #f9fafb;
+        }
+
+        .answer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #6b7280;
+        }
+
+        .badge {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        .status-ok {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .status-degraded {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .status-error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .answer-text {
+            margin: 0;
+            font-size: 15px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+
+<body>
+    <main class="card">
+        <section class="welcome">
+            <h1>Добро пожаловать в Q&A Сервис</h1>
+            <p>
+                Вставьте текст-контекст и задайте вопрос. Ассистент ответит строго по
+                приведённому контексту, а если ответа там нет — честно скажет «Не знаю».
+            </p>
+        </section>
+
+        <form id="qa-form">
+            <label for="question">Ваш вопрос (от 3 до 2000 символов):</label>
+            <input id="question" type="text" placeholder="Например: В течение скольких дней можно вернуть товар?"
+                required />
+
+            <label for="context">Контекст (необязательно, до 4000 символов):</label>
+            <textarea id="context" placeholder="Вставьте сюда справочный текст или оставьте поле пустым..."></textarea>
+
+            <button id="submit-btn" type="submit">Получить ответ</button>
+        </form>
+
+        <section class="answer-box">
+            <div class="answer-header">
+                <span>Окно ответа</span>
+                <span id="status-badge" class="badge">ожидание</span>
+            </div>
+            <p id="answer-text" class="answer-text">Здесь появится ответ сервиса.</p>
+        </section>
+    </main>
+
+    <script>
+        const form = document.getElementById("qa-form");
+        const questionInput = document.getElementById("question");
+        const contextInput = document.getElementById("context");
+        const submitBtn = document.getElementById("submit-btn");
+        const answerText = document.getElementById("answer-text");
+        const statusBadge = document.getElementById("status-badge");
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            submitBtn.disabled = true;
+            statusBadge.className = "badge";
+            statusBadge.textContent = "загрузка...";
+            answerText.textContent = "Думаю над ответом...";
+
+            try {
+                const response = await fetch("/process", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        question: questionInput.value,
+                        context: contextInput.value,
+                    }),
+                });
+                const data = await response.json();
+                const status = data.status || "error";
+                statusBadge.textContent = status;
+
+                if (status === "ok") {
+                    statusBadge.className = "badge status-ok";
+                } else if (status === "degraded") {
+                    statusBadge.className = "badge status-degraded";
+                } else {
+                    statusBadge.className = "badge status-error";
+                }
+
+                answerText.textContent = data.answer || data.error || "Нет ответа";
+            } catch (err) {
+                statusBadge.textContent = "network_error";
+                statusBadge.className = "badge status-error";
+                answerText.textContent = "Не удалось связаться с сервером.";
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+
+</html>
