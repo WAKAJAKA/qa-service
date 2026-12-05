@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 
 import httpx
@@ -8,6 +9,8 @@ from config.settings import (
     get_llm_base_url,
     get_llm_timeout_seconds,
 )
+
+logger = logging.getLogger("qa_service")
 
 DEFAULT_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "3"))
 DEFAULT_RETRY_DELAY = float(os.environ.get("LLM_RETRY_DELAY", "1.0"))
@@ -84,6 +87,13 @@ async def ask_model(
             last_exc = exc
 
         if attempt < max_retries and _should_retry(last_exc):
+            logger.warning(
+                "ретраи_повтор req_id=attempt=%d/%d delay=%.1fs error=%s",
+                attempt,
+                max_retries,
+                retry_delay * attempt,
+                type(last_exc).__name__,
+            )
             await asyncio.sleep(retry_delay * attempt)
         else:
             break

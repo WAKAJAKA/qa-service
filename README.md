@@ -173,6 +173,51 @@ curl -X POST http://localhost:8000/process \
 - После исчерпания ретраев — статус `degraded` с fallback-ответом.
 - Сервис устойчив к отключению сети: при сбое возвращается `degraded`, а не 500.
 
+## Логирование
+
+Каждый запрос идентифицируется уникальным `req_id`. Логи содержат ключевые этапы для восстановления сценария:
+
+| Сообщение | Уровень | Где | Описание |
+|---|---|---|---|
+| `запрос_принят` | INFO | middleware | Вход запроса в сервис |
+| `валидация_успех` | INFO | main.py | Успешная валидация (длина вопроса/контекста) |
+| `cache_hit` | INFO | cache.py | Ответ взят из кэша |
+| `cache_miss` | INFO | cache.py | Кэш не содержит ответа |
+| `промпт_собран` | INFO | pipeline.py | Сформирован промпт для LLM |
+| `ретраи_повтор` | WARNING | client.py | Повторная попытка вызова LLM |
+| `ответ_модели` | INFO | pipeline.py | Ответ получен от LLM |
+| `постобработка_ошибка` | ERROR | pipeline.py | Сбой постобработки ответа |
+| `кэш_записан` | INFO | pipeline.py | Результат записан в кэш |
+| `кэш_пропущен` | INFO | pipeline.py | Ответ "Не знаю" — не кэшируется |
+| `вызов_модели` | ERROR | pipeline.py | LLM недоступен (таймаут/ошибка) |
+| `результат_отдан` | INFO | main.py | Ответ отправлен клиенту |
+| `внутренняя_ошибка` | ERROR | main.py | Неожиданная ошибка |
+
+**Пример полного сценария (успешный):**
+
+```
+INFO запрос_принят req_id=abc123def456
+INFO валидация_успех req_id=abc123def456 question_len=25 context_len=58
+INFO cache_miss req_id=abc123def456
+INFO промпт_собран req_id=abc123def456 prompt_len=120
+INFO ответ_модели req_id=abc123def456
+INFO кэш_записан req_id=abc123def456
+INFO результат_отдан req_id=abc123def456
+```
+
+**Пример сценария (LLM недоступен → ретраи → fallback):**
+
+```
+INFO запрос_принят req_id=abc123def456
+INFO валидация_успех req_id=abc123def456 question_len=10 context_len=0
+INFO cache_miss req_id=abc123def456
+INFO промпт_собран req_id=abc123def456 prompt_len=85
+WARNING ретраи_повтор req_id=attempt=1/3 delay=1.0s error=TimeoutException
+WARNING ретраи_повтор req_id=attempt=2/3 delay=2.0s error=TimeoutException
+ERROR вызов_модели req_id=abc123def456 event=timeout
+INFO результат_отдан req_id=abc123def456
+```
+
 ## Конфигурация
 
 Переменные окружения (файл `.env`):

@@ -72,6 +72,12 @@ async def validation_exception_handler(
 @app.post("/process")
 async def process(payload: QARequest, request: Request) -> JSONResponse:
     req_id = getattr(request.state, "req_id", uuid.uuid4().hex[:12])
+    logger.info(
+        "валидация_успех req_id=%s question_len=%d context_len=%d",
+        req_id,
+        len(payload.question),
+        len(payload.context or ""),
+    )
     try:
         answer, status = await run_pipeline(
             question=payload.question,

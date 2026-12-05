@@ -30,9 +30,16 @@ async def run_pipeline(
         return FALLBACK_ANSWER, "degraded"
 
     logger.info("ответ_модели req_id=%s", req_id)
-    answer = postprocess(raw_answer)
+    try:
+        answer = postprocess(raw_answer)
+    except Exception as exc:
+        logger.error("постобработка_ошибка req_id=%s error=%s", req_id, exc)
+        return FALLBACK_ANSWER, "degraded"
 
     if not is_dont_know(answer):
         set_cached(question, context, answer, "ok")
+        logger.info("кэш_записан req_id=%s", req_id)
+    else:
+        logger.info("кэш_пропущен req_id=%s reason=don't_know", req_id)
 
     return answer, "ok"
