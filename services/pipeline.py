@@ -1,7 +1,7 @@
 import logging
 
 from llm import client
-from llm.client import ModelUnavailable
+from llm.client import ModelUnavailableError
 from llm.prompt import SYSTEM_PROMPT, build_user_prompt
 from services.cache import get_cached, set_cached
 from services.postprocess import InternalError, is_dont_know, postprocess
@@ -27,7 +27,7 @@ async def run_pipeline(
         raw_answer = await client.ask_model(
             SYSTEM_PROMPT, user_prompt, req_id=req_id
         )
-    except ModelUnavailable as exc:
+    except ModelUnavailableError as exc:
         logger.error("вызов_модели req_id=%s event=%s", req_id, exc.reason)
         return FALLBACK_ANSWER, "degraded"
 

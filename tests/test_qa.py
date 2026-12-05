@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from api.main import app
 from llm import client
-from llm.client import ModelUnavailable
+from llm.client import ModelUnavailableError
 from services.cache import clear_cache
 
 test_client = TestClient(app)
@@ -51,7 +51,7 @@ def test_model_unavailable_degraded(monkeypatch, caplog):
     caplog.set_level(logging.INFO)
 
     async def fail(system_prompt, user_prompt, req_id="", max_retries=None, retry_delay=None):
-        raise ModelUnavailable("timeout")
+        raise ModelUnavailableError("timeout")
 
     monkeypatch.setattr(client, "ask_model", fail)
     resp = test_client.post(

@@ -16,7 +16,7 @@ DEFAULT_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "3"))
 DEFAULT_RETRY_DELAY = float(os.environ.get("LLM_RETRY_DELAY", "1.0"))
 
 
-class ModelUnavailable(Exception):
+class ModelUnavailableError(Exception):
     def __init__(self, reason: str = "недоступность") -> None:
         self.reason = reason
         super().__init__(reason)
@@ -47,7 +47,7 @@ async def ask_model(
     timeout = get_llm_timeout_seconds()
 
     if not api_key or not base_url:
-        raise ModelUnavailable("недоступность")
+        raise ModelUnavailableError("недоступность")
 
     url = f"{base_url.rstrip('/')}/chat/completions"
     headers = {"Authorization": f"Bearer {api_key}"}
@@ -98,5 +98,5 @@ async def ask_model(
             break
 
     if isinstance(last_exc, httpx.TimeoutException):
-        raise ModelUnavailable("timeout") from last_exc
-    raise ModelUnavailable("недоступность") from last_exc
+        raise ModelUnavailableError("timeout") from last_exc
+    raise ModelUnavailableError("недоступность") from last_exc
