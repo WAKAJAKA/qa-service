@@ -1,4 +1,5 @@
 import os
+import re
 
 
 def get_llm_api_key() -> str:
@@ -6,7 +7,13 @@ def get_llm_api_key() -> str:
 
 
 def get_llm_base_url() -> str:
-    return os.environ.get("LLM_BASE_URL", "")
+    url = os.environ.get("LLM_BASE_URL", "")
+    if not url:
+        return ""
+    # Разрешаем только http/https и корректные host:port
+    if not re.match(r"^https?://[a-zA-Z0-9][\w.\-]*(?::\d+)?(/.*)?$", url):
+        return ""
+    return url
 
 
 def get_llm_timeout_seconds() -> float:

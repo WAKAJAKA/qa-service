@@ -33,6 +33,7 @@ def _should_retry(exc: BaseException) -> bool:
 async def ask_model(
     system_prompt: str,
     user_prompt: str,
+    req_id: str = "",
     max_retries: int | None = None,
     retry_delay: float | None = None,
 ) -> str:
@@ -85,7 +86,8 @@ async def ask_model(
 
         if attempt < max_retries and _should_retry(last_exc):
             logger.warning(
-                "ретраи_повтор req_id=attempt=%d/%d delay=%.1fs error=%s",
+                "ретраи_повтор req_id=%s attempt=%d/%d delay=%.1fs error=%s",
+                req_id,
                 attempt,
                 max_retries,
                 retry_delay * attempt,

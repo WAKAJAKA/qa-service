@@ -24,7 +24,9 @@ async def run_pipeline(
     )
 
     try:
-        raw_answer = await client.ask_model(SYSTEM_PROMPT, user_prompt)
+        raw_answer = await client.ask_model(
+            SYSTEM_PROMPT, user_prompt, req_id=req_id
+        )
     except ModelUnavailable as exc:
         logger.error("вызов_модели req_id=%s event=%s", req_id, exc.reason)
         return FALLBACK_ANSWER, "degraded"

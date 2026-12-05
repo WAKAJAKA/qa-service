@@ -13,7 +13,9 @@ def is_dont_know(text: str) -> bool:
 def postprocess(raw: str) -> str:
     text = raw.strip()
     prev = None
-    while text != prev:
+    max_iterations = 10  # защита от бесконечного цикла
+    iteration = 0
+    while text != prev and iteration < max_iterations:
         prev = text
         text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
@@ -24,6 +26,7 @@ def postprocess(raw: str) -> str:
             flags=re.IGNORECASE,
         )
         text = text.strip()
+        iteration += 1
 
     text = re.sub(r"\s+", " ", text).strip()
 
