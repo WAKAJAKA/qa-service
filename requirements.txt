@@ -27,3 +27,8 @@ uvicorn
 # внешними сервисами или API (получать/отправлять данные).
 
 httpx
+
+# --- Загрузка .env ---
+# python-dotenv — читает переменные из .env файла в os.environ
+
+python-dotenv

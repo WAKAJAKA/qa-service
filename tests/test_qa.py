@@ -18,7 +18,7 @@ def test_valid_question_and_context(monkeypatch, caplog):
     clear_cache()
     caplog.set_level(logging.INFO)
 
-    async def stub(s, u):
+    async def stub(system_prompt, user_prompt, req_id="", max_retries=None, retry_delay=None):
         return "Ответ: Возврат возможен в течение 14 дней."
 
     monkeypatch.setattr(client, "ask_model", stub)
@@ -50,7 +50,7 @@ def test_model_unavailable_degraded(monkeypatch, caplog):
     clear_cache()
     caplog.set_level(logging.INFO)
 
-    async def fail(s, u):
+    async def fail(system_prompt, user_prompt, req_id="", max_retries=None, retry_delay=None):
         raise ModelUnavailable("timeout")
 
     monkeypatch.setattr(client, "ask_model", fail)
@@ -72,10 +72,12 @@ def test_context_cache_key_and_empty_context(monkeypatch):
     clear_cache()
     calls = 0
 
-    async def stub(s, u):
+    async def stub(system_prompt, user_prompt, req_id="", max_retries=None, retry_delay=None):
         nonlocal calls
         calls += 1
-        return "Не знаю" if "Контекст: \n" in u else f"Ответ {calls}"
+        # Empty context: "--- КОНТЕКСТ ---\n\n--- КОНЕЦ КОНТЕКСТА ---"
+        is_empty = "--- КОНТЕКСТ ---\n\n--- КОНЕЦ КОНТЕКСТА ---" in user_prompt
+        return "Не знаю" if is_empty else f"Ответ {calls}"
 
     monkeypatch.setattr(client, "ask_model", stub)
     r1 = test_client.post("/process", json={"question": "Цена?", "context": "1"})

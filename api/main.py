@@ -1,15 +1,17 @@
 import logging
 import uuid
 from pathlib import Path
-from typing import Optional
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, field_validator, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from config.settings import get_log_level
 from services.pipeline import run_pipeline
+
+load_dotenv()
 
 logging.basicConfig(
     level=getattr(logging, get_log_level().upper(), logging.INFO),
@@ -42,15 +44,17 @@ class QARequest(BaseModel):
         ),
         examples=["Какой адрес электронной почты у отдела продаж?"],
     )
-    context: Optional[str] = Field(
+    context: str | None = Field(
         default="",
         description=(
             "Справочный текст для формирования ответа. "
             "Максимум 4000 символов. Может быть пустым."
         ),
         examples=[
-            "Отдел продаж: sales@example.com\n"
-            "Отдел поддержки: support@example.com"
+            (
+                "Отдел продаж: sales@example.com\n"
+                "Отдел поддержки: support@example.com"
+            )
         ],
     )
 
@@ -58,7 +62,7 @@ class QARequest(BaseModel):
     @classmethod
     def validate_question(cls, value: object) -> str:
         if not isinstance(value, str):
-            raise ValueError("question должен быть строкой")
+            raise TypeError("question должен быть строкой")
         cleaned = value.strip()
         if len(cleaned) < 3 or len(cleaned) > 2000:
             raise ValueError("question должен быть от 3 до 2000 символов")
@@ -70,7 +74,7 @@ class QARequest(BaseModel):
         if value is None:
             return ""
         if not isinstance(value, str):
-            raise ValueError("context должен быть строкой")
+            raise TypeError("context должен быть строкой")
         if len(value) > 4000:
             raise ValueError("context не должен превышать 4000 символов")
         return value.strip()
@@ -154,7 +158,7 @@ async def process(
             context=payload.context or "",
             req_id=req_id,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.error("внутренняя_ошибка req_id=%s error=%s", req_id, exc)
         return JSONResponse(
             status_code=500,
