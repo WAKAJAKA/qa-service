@@ -4,11 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-        http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none';"
-    />
-    <title>QA Service — Помощник по контексту</title>
+    <title>QA Service — Пульт проверки сервиса поддержки</title>
     <style>
         * {
             box-sizing: border-box;
@@ -26,7 +22,7 @@
 
         .card {
             width: 100%;
-            max-width: 720px;
+            max-width: 740px;
             background: #ffffff;
             border-radius: 12px;
             padding: 28px;
@@ -36,13 +32,13 @@
         .welcome {
             background: #eff6ff;
             border-left: 4px solid #2563eb;
-            padding: 14px 16px;
+            padding: 16px 18px;
             border-radius: 6px;
-            margin-bottom: 20px;
+            margin-bottom: 18px;
         }
 
         .welcome h1 {
-            margin: 0 0 6px;
+            margin: 0 0 8px;
             font-size: 20px;
             color: #1e3a8a;
         }
@@ -51,14 +47,66 @@
             margin: 0;
             font-size: 14px;
             color: #1e40af;
-            line-height: 1.45;
+            line-height: 1.5;
+        }
+
+        .examples {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 14px;
+            align-items: center;
+        }
+
+        .examples span {
+            font-size: 13px;
+            color: #4b5563;
+            font-weight: 600;
+        }
+
+        .btn-example {
+            margin: 0;
+            padding: 6px 10px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #1d4ed8;
+            background: #dbeafe;
+            border: 1px solid #bfdbfe;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .btn-example:hover {
+            background: #bfdbfe;
+        }
+
+        .field-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin: 16px 0 6px;
+            gap: 8px;
         }
 
         label {
-            display: block;
             font-weight: 600;
             font-size: 14px;
-            margin: 14px 0 6px;
+        }
+
+        .counter {
+            font-size: 12px;
+            color: #6b7280;
+        }
+
+        .counter.invalid {
+            color: #b91c1c;
+            font-weight: 600;
+        }
+
+        .hint {
+            margin: 5px 0 0;
+            font-size: 12px;
+            color: #6b7280;
         }
 
         textarea,
@@ -72,7 +120,7 @@
         }
 
         textarea {
-            min-height: 110px;
+            min-height: 115px;
             resize: vertical;
         }
 
@@ -82,9 +130,9 @@
             border-color: #2563eb;
         }
 
-        button {
-            margin-top: 16px;
-            padding: 11px 20px;
+        .btn-submit {
+            margin-top: 18px;
+            padding: 11px 22px;
             font-size: 15px;
             font-weight: 600;
             color: #ffffff;
@@ -94,7 +142,7 @@
             cursor: pointer;
         }
 
-        button:disabled {
+        .btn-submit:disabled {
             background: #93c5fd;
             cursor: wait;
         }
@@ -150,30 +198,49 @@
 <body>
     <main class="card">
         <section class="welcome">
-            <h1>Добро пожаловать в Q&A Сервис</h1>
+            <h1>Тестовый пульт Q&A-сервиса поддержки</h1>
             <p>
-                Вставьте текст-контекст и задайте вопрос. Ассистент ответит строго по
-                приведённому контексту, а если ответа там нет — честно скажет «Не знаю».
+                В боевой системе текст базы знаний подставляется автоматически, а здесь
+                вы можете вручную проверить работу API: сервис отвечает строго по
+                приложенному контексту и не выдумывает факты (если ответа нет — вернёт «Не знаю»).
             </p>
         </section>
 
+        <div class="examples">
+            <span>Быстрые сценарии:</span>
+            <button type="button" class="btn-example" id="ex-found">
+                Ответ есть в документе
+            </button>
+            <button type="button" class="btn-example" id="ex-missing">
+                Ответа нет («Не знаю»)
+            </button>
+        </div>
+
         <form id="qa-form">
-            <label for="question">Ваш вопрос (от 3 до 2000 символов):</label>
-            <input id="question" type="text" placeholder="Например: В течение скольких дней можно вернуть товар?"
-                required />
+            <div class="field-head">
+                <label for="question">1. Ваш вопрос (обязательно):</label>
+                <span id="question-counter" class="counter">0 / 2000 (мин. 3)</span>
+            </div>
+            <input id="question" type="text" placeholder="Например: За сколько дней вернут деньги на карту?" required />
+            <p class="hint">От 3 до 2000 символов. Ответ сервиса — одно предложение до 200 символов.</p>
 
-            <label for="context">Контекст (необязательно, до 4000 символов):</label>
-            <textarea id="context" placeholder="Вставьте сюда справочный текст или оставьте поле пустым..."></textarea>
+            <div class="field-head">
+                <label for="context">2. База знаний / Контекст (необязательно):</label>
+                <span id="context-counter" class="counter">0 / 4000</span>
+            </div>
+            <textarea id="context"
+                placeholder="Вставьте фрагмент инструкции или правил, откуда брать ответ (без текста сервис ответит «Не знаю»)..."></textarea>
+            <p class="hint">До 4000 символов. Проверяет, что модель берёт факты только отсюда.</p>
 
-            <button id="submit-btn" type="submit">Получить ответ</button>
+            <button id="submit-btn" class="btn-submit" type="submit">Получить ответ</button>
         </form>
 
         <section class="answer-box">
             <div class="answer-header">
-                <span>Окно ответа</span>
+                <span>3. Ответ сервиса</span>
                 <span id="status-badge" class="badge">ожидание</span>
             </div>
-            <p id="answer-text" class="answer-text">Здесь появится ответ сервиса.</p>
+            <p id="answer-text" class="answer-text">Введите вопрос или выберите сценарий выше.</p>
         </section>
     </main>
 
@@ -181,9 +248,39 @@
         const form = document.getElementById("qa-form");
         const questionInput = document.getElementById("question");
         const contextInput = document.getElementById("context");
+        const questionCounter = document.getElementById("question-counter");
+        const contextCounter = document.getElementById("context-counter");
         const submitBtn = document.getElementById("submit-btn");
         const answerText = document.getElementById("answer-text");
         const statusBadge = document.getElementById("status-badge");
+
+        function updateCounters() {
+            const qLen = questionInput.value.trim().length;
+            const cLen = contextInput.value.length;
+            questionCounter.textContent = `${qLen} / 2000 (мин. 3)`;
+            questionCounter.className = (qLen > 0 && qLen < 3) || qLen > 2000
+                ? "counter invalid" : "counter";
+            contextCounter.textContent = `${cLen} / 4000`;
+            contextCounter.className = cLen > 4000 ? "counter invalid" : "counter";
+        }
+
+        questionInput.addEventListener("input", updateCounters);
+        contextInput.addEventListener("input", updateCounters);
+
+        document.getElementById("ex-found").addEventListener("click", () => {
+            questionInput.value = "За сколько дней возвращаются деньги на карту?";
+            contextInput.value =
+                "Возврат товара надлежащего качества возможен в течение 14 дней " +
+                "при сохранении чека и товарного вида. Деньги возвращаются на карту " +
+                "в течение 3-5 рабочих дней.";
+            updateCounters();
+        });
+
+        document.getElementById("ex-missing").addEventListener("click", () => {
+            questionInput.value = "Сколько стоит курьерская доставка?";
+            contextInput.value = "Доставка заказов работает ежедневно с 9:00 до 21:00.";
+            updateCounters();
+        });
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
