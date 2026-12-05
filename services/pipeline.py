@@ -4,7 +4,7 @@ from llm import client
 from llm.client import ModelUnavailable
 from llm.prompt import SYSTEM_PROMPT, build_user_prompt
 from services.cache import get_cached, set_cached
-from services.postprocess import is_dont_know, postprocess
+from services.postprocess import InternalError, is_dont_know, postprocess
 
 logger = logging.getLogger("qa_service")
 
@@ -32,7 +32,7 @@ async def run_pipeline(
     logger.info("ответ_модели req_id=%s", req_id)
     try:
         answer = postprocess(raw_answer)
-    except Exception as exc:
+    except InternalError as exc:
         logger.error("постобработка_ошибка req_id=%s error=%s", req_id, exc)
         return FALLBACK_ANSWER, "degraded"
 

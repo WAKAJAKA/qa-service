@@ -24,13 +24,10 @@ class ModelUnavailable(Exception):
 
 def _should_retry(exc: BaseException) -> bool:
     """Определяет, стоит ли повторять запрос."""
-    if isinstance(exc, httpx.TimeoutException):
-        return True
-    if isinstance(exc, httpx.RemoteProtocolError):
-        return True
-    if isinstance(exc, (ConnectionError, OSError)):
-        return True
-    return False
+    return isinstance(
+        exc,
+        (httpx.TimeoutException, httpx.RemoteProtocolError, ConnectionError, OSError),
+    )
 
 
 async def ask_model(
