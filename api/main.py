@@ -1,8 +1,11 @@
+from dotenv import load_dotenv
+
+load_dotenv()
+
 import logging
 import uuid
 from pathlib import Path
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -11,15 +14,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from config.settings import get_log_level
 from services.pipeline import run_pipeline
 
-load_dotenv()
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 logging.basicConfig(
     level=getattr(logging, get_log_level().upper(), logging.INFO),
-    format="%(levelname)s %(message)s",
+    format="%(asctime)s %(levelname)s %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(BASE_DIR / "qa_service.log", encoding="utf-8"),
+    ],
 )
 logger = logging.getLogger("qa_service")
-
-BASE_DIR = Path(__file__).resolve().parent.parent
 
 app = FastAPI(
     title="QA Service",
