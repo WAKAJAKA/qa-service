@@ -6,9 +6,8 @@
 - `main.py` — единая точка входа для запуска одной командой (`python main.py`).
 - `api/main.py` — валидация `question` (3–2000 символов) и `context` (до 4000), сквозной `req_id`, логирование в консоль и файл `qa_service.log` с временем (`%(asctime)s`).
 - `llm/client.py` — HTTP-клиент к LLM с таймаутами и ретраями при временных сбоях (`5xx`, `429`, таймауты), чтение `LLM_MAX_RETRIES` / `LLM_RETRY_DELAY` после загрузки `.env`.
-- `services/pipeline.py` — пайплайн обработки: TTL-кэш → промпт → LLM → постобработка → кэш; при сбое модели возвращает `degraded` без падения.
 - `test_report.md` — отчёт о ручном и автоматическом тестировании.
-- `pyproject.toml` — конфигурация проекта (dependencies, tool settings).
+- `pyproject.toml` — настройки линтера и форматтера ruff.
 - `.gitignore` — исключение `.env`, `*.log`, `.venv/` и других артефактов.
 - `README.md` — обновлена: добавлена инструкция запуска через `python main.py`.
 
