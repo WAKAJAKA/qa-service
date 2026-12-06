@@ -12,8 +12,13 @@ from config.settings import (
 
 logger = logging.getLogger("qa_service")
 
-DEFAULT_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "3"))
-DEFAULT_RETRY_DELAY = float(os.environ.get("LLM_RETRY_DELAY", "1.0"))
+
+def _get_max_retries() -> int:
+    return int(os.environ.get("LLM_MAX_RETRIES", "3"))
+
+
+def _get_retry_delay() -> float:
+    return float(os.environ.get("LLM_RETRY_DELAY", "1.0"))
 
 
 class ModelUnavailableError(Exception):
@@ -23,7 +28,10 @@ class ModelUnavailableError(Exception):
 
 
 def _should_retry(exc: BaseException) -> bool:
-    """Определяет, стоит ли повторять запрос."""
+    """Определяет, стоит ли повторять запрос (таймауты, сетевые сбои, 5xx и 429)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status == 429 or 500 <= status < 600
     return isinstance(
         exc,
         (httpx.TimeoutException, httpx.RemoteProtocolError, ConnectionError, OSError),
@@ -38,9 +46,9 @@ async def ask_model(
     retry_delay: float | None = None,
 ) -> str:
     if max_retries is None:
-        max_retries = DEFAULT_MAX_RETRIES
+        max_retries = _get_max_retries()
     if retry_delay is None:
-        retry_delay = DEFAULT_RETRY_DELAY
+        retry_delay = _get_retry_delay()
 
     api_key = get_llm_api_key()
     base_url = get_llm_base_url()

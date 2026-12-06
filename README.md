@@ -107,6 +107,14 @@ LLM_MODEL=gpt-4o-mini
 
 ### Шаг 7 — Запустите сервер
 
+**Основной способ (рекомендуется):**
+
+```bash
+python main.py
+```
+
+**Альтернативный способ (uvicorn напрямую):**
+
 **Windows (PowerShell):**
 
 ```powershell
@@ -338,7 +346,10 @@ qa-service/
 ├── services/           # Пайплайн обработки, кэш с TTL, пост-обработка ответа
 ├── tests/              # Автотесты на pytest
 ├── web/                # HTML-страница веб-интерфейса
+├── .github/            # CI/CD (GitHub Actions)
 ├── .env.example        # Пример настроек
+├── main.py             # Точка входа: python main.py
+├── pyproject.toml      # Настройки ruff
 ├── requirements.txt    # Зависимости
 └── .gitignore
 ```
