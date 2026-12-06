@@ -349,6 +349,8 @@ qa-service/
 ├── .github/            # CI/CD (GitHub Actions)
 ├── .env.example        # Пример настроек
 ├── main.py             # Точка входа: python main.py
+├── check_api.py        # Скрипт быстрой проверки API через curl
+├── test_report.md      # Отчёт о тестировании
 ├── pyproject.toml      # Настройки ruff
 ├── requirements.txt    # Зависимости
 └── .gitignore
