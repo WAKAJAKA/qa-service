@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 import random
 
 import httpx
@@ -8,11 +7,13 @@ import httpx
 from config.settings import (
     get_llm_api_key,
     get_llm_base_url,
+    get_llm_model,
+    get_llm_timeout_seconds,
     get_max_retries,
     get_openai_project,
     get_request_budget_seconds,
 )
-from services.metrics import inc_retries
+from services.metrics import inc_model_error, inc_model_ok, inc_model_timeout, inc_retries
 
 logger = logging.getLogger("qa_service")
 
@@ -64,9 +65,14 @@ async def ask_model(
     user_prompt: str,
     req_id: str = "",
     http_client: httpx.AsyncClient | None = None,
+    metrics_callback=None,
 ) -> tuple[str, dict]:
     """
     Отправляет запрос к LLM-API и возвращает ответ.
+
+    Args:
+        metrics_callback: вызывается после каждой реальной попытки.
+            Принимает (attempt, total_attempts, success: bool, status: int|None, exc_type: str).
 
     Returns:
         Кортеж (answer, metrics) где metrics содержит:
@@ -89,7 +95,7 @@ async def ask_model(
         headers["OpenAI-Project"] = project
 
     payload = {
-        "model": os.environ.get("LLM_MODEL", "gpt-4o-mini"),
+        "model": get_llm_model(),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -98,6 +104,7 @@ async def ask_model(
 
     max_retries_count = get_max_retries()
     budget = get_request_budget_seconds()
+    timeout = get_llm_timeout_seconds()
     owned_client = http_client is None
     if owned_client:
         http_client = httpx.AsyncClient()
@@ -110,7 +117,7 @@ async def ask_model(
     try:
         for attempt in range(1, max_retries_count + 1):
             try:
-                response = await http_client.post(url, headers=headers, json=payload)
+                response = await http_client.post(url, headers=headers, json=payload, timeout=timeout)
                 upstream_status = response.status_code
                 response.raise_for_status()
                 data = response.json()
@@ -122,6 +129,8 @@ async def ask_model(
                         type(content).__name__,
                         content,
                     )
+                    if metrics_callback:
+                        metrics_callback(attempt, max_retries_count, False, upstream_status, "invalid_response")
                     raise ModelUnavailableError("неверная_структура_ответа")
                 cleaned = content.strip()
                 if not cleaned:
@@ -129,8 +138,15 @@ async def ask_model(
                         "пустой_ответ_модели req_id=%s",
                         req_id,
                     )
+                    if metrics_callback:
+                        metrics_callback(attempt, max_retries_count, False, upstream_status, "empty_response")
                     raise ModelUnavailableError("пустой_ответ")
+
+                # Успешный ответ
                 llm_duration_ms = (asyncio.get_event_loop().time() - _start_time) * 1000
+                if metrics_callback:
+                    metrics_callback(attempt, max_retries_count, True, upstream_status, None)
+                inc_model_ok()
                 return cleaned, {
                     "llm_duration_ms": llm_duration_ms,
                     "upstream_status": upstream_status,
@@ -138,6 +154,8 @@ async def ask_model(
                 }
             except httpx.TimeoutException as exc:
                 last_exc = exc
+                if metrics_callback:
+                    metrics_callback(attempt, max_retries_count, False, upstream_status, "timeout")
             except (
                 httpx.RemoteProtocolError,
                 ConnectionError,
@@ -149,6 +167,8 @@ async def ask_model(
                 ValueError,
             ) as exc:
                 last_exc = exc
+                if metrics_callback:
+                    metrics_callback(attempt, max_retries_count, False, upstream_status, type(exc).__name__)
 
             # --- Проверка бюджета после запроса ---
             if attempt < max_retries_count and _should_retry(last_exc):
@@ -200,8 +220,19 @@ async def ask_model(
                 break
 
         llm_duration_ms = (asyncio.get_event_loop().time() - _start_time) * 1000
+        logger.warning(
+            "попытки_исчерпаны req_id=%s attempt=%d/%d upstream_status=%s retries=%d duration_ms=%.0f",
+            req_id,
+            attempt,
+            max_retries_count,
+            upstream_status,
+            retry_count,
+            llm_duration_ms,
+        )
         if isinstance(last_exc, httpx.TimeoutException):
+            inc_model_timeout()
             raise ModelUnavailableError("timeout") from last_exc
+        inc_model_error()
         raise ModelUnavailableError("недоступность") from last_exc
     finally:
         if owned_client:

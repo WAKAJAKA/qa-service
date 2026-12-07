@@ -190,10 +190,10 @@ pytest
 Вы должны увидеть:
 
 ```
-4 passed
+31 passed
 ```
 
-Все 4 теста прошли — сервис работает корректно.
+Все 31 тест прошли — сервис работает корректно.
 
 ### Шаг 11 — Проверьте стиль кода
 
@@ -334,14 +334,48 @@ curl -X POST http://127.0.0.1:8000/process \
 
 ## Тесты и проверка кода
 
-В `tests/test_qa.py` — 4 модульных теста (вызов модели подменяется заглушкой, API-ключ не требуется):
+В проекте 31 модульный тест (вызов модели подменяется заглушкой, API-ключ не требуется):
+
+### tests/test_qa.py — 22 теста
 
 | № | Тест | Что проверяет |
 |---|------|---------------|
 | 1 | `test_valid_question_and_context` | Успешный ответ, проверка логов |
-| 2 | `test_validation_errors` | Ошибка 400 при пустом/коротком/длинном контексте |
-| 3 | `test_model_unavailable_degraded` | Fallback при недоступности модели |
-| 4 | `test_context_cache_key_and_empty_context` | Разные контексты → разные ответы |
+| 2 | `test_answer_preserves_responsibility_word` | Сохранение слова «Ответственность» |
+| 3 | `test_answer_rejects_two_sentences` | Отклонение ответа из двух предложений |
+| 4 | `test_validation_errors` | Ошибка 400 при пустом/коротком/длинном контексте |
+| 5 | `test_mock_transport_connect_error` | ConnectError → degraded |
+| 6 | `test_mock_transport_network_error` | NetworkError → degraded |
+| 7 | `test_mock_transport_timeout_exception` | TimeoutException → degraded |
+| 8 | `test_mock_transport_429_with_retry_after` | 429 с Retry-After → ретраи → degraded |
+| 9 | `test_mock_transport_503` | 503 → ретраи → degraded |
+| 10 | `test_mock_transport_401_unauthorized` | 401 → без ретраев → degraded |
+| 11 | `test_mock_transport_success` | Успешный ответ через mock-транспорт |
+| 12 | `test_mock_transport_success_calls_correct_metrics` | Проверка payload запроса |
+| 13 | `test_invalid_content_none` | context: None → «Не знаю» |
+| 14 | `test_invalid_content_int` | context: int → validation_error |
+| 15 | `test_invalid_content_list` | context: list → validation_error |
+| 16 | `test_invalid_content_dict` | context: dict → validation_error |
+| 17 | `test_invalid_question_none` | question: None → validation_error |
+| 18 | `test_invalid_question_int` | question: int → validation_error |
+| 19 | `test_empty_question` | question: "" → validation_error |
+| 20 | `test_empty_context_ok` | Пустой context → «Не знаю» |
+| 21 | `test_answer_exceeds_200_chars` | Ответ > 200 символов → degraded |
+| 22 | `test_mock_transport_unprotected_paths` | GET / и /docs без авторизации |
+
+### tests/test_new_features.py — 9 тестов
+
+| № | Тест | Что проверяет |
+|---|------|---------------|
+| 1 | `test_auth_missing_key_skips_check` | Без SERVICE_API_KEY — авторизация пропускает |
+| 2 | `test_auth_invalid_key_returns_401` | Неверный X-Service-Key → 401 |
+| 3 | `test_auth_valid_key_passes` | Верный X-Service-Key → запрос проходит |
+| 4 | `test_rate_limit_returns_429` | Превышение лимита → 429 |
+| 5 | `test_rate_limit_different_clients_independent` | Независимые лимиты по клиентам |
+| 6 | `test_rate_limit_without_auth_skipped` | Без SERVICE_API_KEY rate-limit не применяется |
+| 7 | `test_redis_cache_get_set` | Redis-кэш: get/set |
+| 8 | `test_redis_unavailable_falls_back_to_memory` | Redis недоступен → fallback на in-memory |
+| 9 | `test_redis_import_error_falls_back` | redis не установлен → fallback на in-memory |
 
 ```bash
 pip install pytest ruff
@@ -361,9 +395,17 @@ qa-service/
 ├── api/                # FastAPI-приложение, маршруты GET / и POST /process
 ├── config/             # Чтение настроек из переменных окружения
 ├── llm/                # Системный/пользовательский промпты, HTTP-клиент к LLM
-├── services/           # Пайплайн обработки, кэш с TTL, пост-обработка ответа
+├── services/           # Пайплайн обработки, кэш с TTL, метрики, пост-обработка ответа
+│   ├── cache.py        # In-memory и Redis-кэш
+│   ├── metrics.py      # Счётчики (Prometheus format)
+│   ├── pipeline.py     # Основной пайплайн обработки
+│   └── postprocess.py  # Очистка и обрезка ответа
 ├── tests/              # Автотесты на pytest
+│   ├── test_qa.py      # 22 основных теста
+│   └── test_new_features.py  # 9 тестов (auth, rate-limit, Redis)
 ├── web/                # HTML-страница веб-интерфейса
+├── conftest.py         # Глобальные настройки pytest
+├── test_report.md      # Отчёт о проверке сервиса
 ├── .github/            # CI/CD (GitHub Actions)
 ├── .env.example        # Пример настроек
 ├── main.py             # Точка входа: python main.py

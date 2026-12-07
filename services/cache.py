@@ -1,12 +1,18 @@
 import hashlib
 import json
 import logging
-import os
 import threading
 import time
 
-from config.settings import get_cache_ttl_seconds
+from config.settings import (
+    get_cache_ttl_seconds,
+    get_llm_model,
+    get_max_retries,
+    get_redis_url,
+    get_retry_delay,
+)
 from llm.prompt import SYSTEM_PROMPT
+from services.metrics import inc_cache_miss
 
 logger = logging.getLogger("qa_service")
 
@@ -27,7 +33,7 @@ def _init_redis() -> bool:
     global _redis_client, _redis_available
     if _redis_available:
         return True
-    redis_url = os.environ.get("REDIS_URL", "")
+    redis_url = get_redis_url()
     if not redis_url:
         return False
     try:
@@ -83,7 +89,7 @@ def _redis_clear() -> None:
 
 
 def _get_model_id() -> str:
-    return os.environ.get("LLM_MODEL", "gpt-4o-mini")
+    return get_llm_model()
 
 
 def _get_system_prompt_hash() -> str:
@@ -92,8 +98,8 @@ def _get_system_prompt_hash() -> str:
 
 def _get_generation_params() -> dict:
     return {
-        "max_retries": int(os.environ.get("LLM_MAX_RETRIES", "3")),
-        "retry_delay": float(os.environ.get("LLM_RETRY_DELAY", "1.0")),
+        "max_retries": get_max_retries(),
+        "retry_delay": get_retry_delay(),
     }
 
 
@@ -120,7 +126,7 @@ def _evict_expired() -> None:
 
 def get_cached(question: str, context: str, req_id: str) -> tuple[str, str] | None:
     ttl = get_cache_ttl_seconds()
-    if ttl == 0:
+    if ttl <= 0:
         return None
     key = make_key(question, context)
 
@@ -146,12 +152,13 @@ def get_cached(question: str, context: str, req_id: str) -> tuple[str, str] | No
                 logger.info("cache_hit req_id=%s", req_id)
                 return answer, status
     logger.info("cache_miss req_id=%s", req_id)
+    inc_cache_miss()
     return None
 
 
 def set_cached(question: str, context: str, answer: str, status: str) -> None:
     ttl = get_cache_ttl_seconds()
-    if ttl == 0:
+    if ttl <= 0:
         return
     key = make_key(question, context)
     value = json.dumps((answer, status), ensure_ascii=False)

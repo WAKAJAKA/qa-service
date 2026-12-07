@@ -48,7 +48,15 @@ def test_auth_missing_key_skips_check(monkeypatch, caplog):
     """Когда SERVICE_API_KEY не задан — авторизация пропускает все запросы."""
     monkeypatch.delenv("SERVICE_API_KEY", raising=False)
 
-    async def stub(system_prompt, user_prompt, req_id="", max_retries=None, retry_delay=None, http_client=None):
+    async def stub(
+        system_prompt,
+        user_prompt,
+        req_id="",
+        max_retries=None,
+        retry_delay=None,
+        http_client=None,
+        metrics_callback=None,
+    ):
         return "Ответ", {"llm_duration_ms": 0, "upstream_status": 200, "retries": 0}
 
     with patch.object(pipeline.client, "ask_model", stub):
@@ -71,6 +79,7 @@ def test_auth_invalid_key_returns_401(monkeypatch, caplog):
     data = resp.json()
     assert data["status"] == "unauthorized"
     assert "error" in data
+    monkeypatch.delenv("SERVICE_API_KEY", raising=False)
 
 
 def test_auth_valid_key_passes(monkeypatch, caplog):
@@ -87,6 +96,7 @@ def test_auth_valid_key_passes(monkeypatch, caplog):
     # Auth прошёл, LLM недоступна → degraded
     assert resp.status_code == 200
     assert resp.json()["status"] == "degraded"
+    monkeypatch.delenv("SERVICE_API_KEY", raising=False)
 
 
 # ── Rate limit tests ─────────────────────────────────────────────────────────
@@ -112,6 +122,9 @@ def test_rate_limit_returns_429(monkeypatch, caplog):
         assert allowed2 is False
 
     asyncio.run(run())
+    monkeypatch.delenv("SERVICE_API_KEY", raising=False)
+    monkeypatch.delenv("RATE_LIMIT_REQUESTS", raising=False)
+    monkeypatch.delenv("RATE_LIMIT_WINDOW", raising=False)
 
 
 def test_rate_limit_different_clients_independent(monkeypatch, caplog):
@@ -132,6 +145,9 @@ def test_rate_limit_different_clients_independent(monkeypatch, caplog):
         assert await main_mod._check_rate_limit("client-B") is True
 
     asyncio.run(run())
+    monkeypatch.delenv("SERVICE_API_KEY", raising=False)
+    monkeypatch.delenv("RATE_LIMIT_REQUESTS", raising=False)
+    monkeypatch.delenv("RATE_LIMIT_WINDOW", raising=False)
 
 
 def test_rate_limit_without_auth_skipped(monkeypatch):
@@ -140,7 +156,15 @@ def test_rate_limit_without_auth_skipped(monkeypatch):
     # Перезагружаем модуль, чтобы middleware подхватил отсутствие ключа
     _reload_main_module()
 
-    async def stub(system_prompt, user_prompt, req_id="", max_retries=None, retry_delay=None, http_client=None):
+    async def stub(
+        system_prompt,
+        user_prompt,
+        req_id="",
+        max_retries=None,
+        retry_delay=None,
+        http_client=None,
+        metrics_callback=None,
+    ):
         return "Ответ", {"llm_duration_ms": 0, "upstream_status": 200, "retries": 0}
 
     with patch.object(pipeline.client, "ask_model", stub):

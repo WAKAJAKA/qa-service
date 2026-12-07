@@ -28,8 +28,9 @@ from config.settings import (
     get_rate_limit_window_seconds,
     get_request_budget_seconds,
     get_service_api_key,
+    validate_settings,
 )
-from services.metrics import format_metrics, inc_fallback, inc_model_error, inc_model_ok, inc_requests
+from services.metrics import format_metrics, inc_requests
 from services.pipeline import run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -114,27 +115,12 @@ class _ContextFilter(logging.Filter):
         return True
 
 
-# ── Настройка логирования ─────────────────────────────────────────────────────
-
 _log_max_bytes = get_log_file_max_bytes()
 _log_backup_count = get_log_file_backup_count()
 
-logging.basicConfig(
-    level=getattr(logging, get_log_level().upper(), logging.INFO),
-    handlers=[
-        logging.StreamHandler(),
-        logging.handlers.RotatingFileHandler(
-            BASE_DIR / "qa_service.log",
-            maxBytes=_log_max_bytes,
-            backupCount=_log_backup_count,
-            encoding="utf-8",
-        ),
-    ],
-)
-
-# JSON-форматтер поверх root-логгера
 _root_logger = logging.getLogger()
 _root_logger.handlers.clear()
+
 _root_logger.addHandler(logging.StreamHandler())
 _root_logger.addHandler(
     logging.handlers.RotatingFileHandler(
@@ -146,14 +132,16 @@ _root_logger.addHandler(
 )
 for handler in _root_logger.handlers:
     handler.setFormatter(_JSONFormatter())
+    handler.addFilter(_ContextFilter())
 
-_root_logger.addFilter(_ContextFilter())
+_root_logger.setLevel(getattr(logging, get_log_level().upper(), logging.INFO))
 
 logger = logging.getLogger("qa_service")
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    validate_settings()
     budget = get_request_budget_seconds()
     application.state.http_client = httpx.AsyncClient(
         timeout=httpx.Timeout(timeout=budget, connect=5.0),
@@ -222,12 +210,19 @@ class QARequest(BaseModel):
 # ── Middleware: авторизация ──────────────────────────────────────────────────
 
 
+# ── Middleware: авторизация ──────────────────────────────────────────────────
+
+# Эндпоинты, которые не требуют авторизации и rate-limit
+_UNPROTECTED_PATHS = frozenset(("/", "/docs", "/redoc", "/openapi.json"))
+
+
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
     """Проверяет SERVICE_API_KEY через заголовок X-Service-Key.
     Если ключ не задан — пропускает все запросы.
+    unprotected-пэты (/, /docs) всегда пропускаются.
     """
-    if _service_api_key:
+    if _service_api_key and request.url.path not in _UNPROTECTED_PATHS:
         key = request.headers.get("X-Service-Key", "")
         if key != _service_api_key:
             req_id = uuid.uuid4().hex[:12]
@@ -246,8 +241,9 @@ async def auth_middleware(request: Request, call_next):
 async def rate_limit_middleware(request: Request, call_next):
     """Ограничивает число запросов на клиента за окно времени.
     Работает только когда SERVICE_API_KEY задан.
+    unprotected-пэты (/, /docs) всегда пропускаются.
     """
-    if _service_api_key:
+    if _service_api_key and request.url.path not in _UNPROTECTED_PATHS:
         # Клиент определяется по X-Service-Key, иначе по IP
         client_key = request.headers.get("X-Service-Key", request.client.host) if request.client else "unknown"
         allowed = await _check_rate_limit(client_key)
@@ -380,16 +376,13 @@ async def process(payload: QARequest, request: Request) -> QAResponse | ErrorRes
                 exc,
                 extra={"duration_ms": duration_ms},
             )
-            return ErrorResponse(error="Внутренняя ошибка сервиса.", status="error")
+            return JSONResponse(
+                status_code=500,
+                content=ErrorResponse(error="Внутренняя ошибка сервиса.", status="error").model_dump(),
+            )
 
     duration_ms = (time.monotonic() - start) * 1000
     inc_requests(total=1, duration_ms=duration_ms)
-
-    if status == "ok":
-        inc_model_ok()
-    else:
-        inc_model_error()
-        inc_fallback()
 
     logger.info(
         "результат_отдан req_id=%s",

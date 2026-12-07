@@ -200,3 +200,70 @@ def get_rate_limit_window_seconds() -> int:
         except (ValueError, TypeError):
             pass
     return 60
+
+
+def get_llm_model() -> str:
+    """Возвращает имя модели LLM (по умолчанию gpt-4o-mini)."""
+    return os.environ.get("LLM_MODEL", "gpt-4o-mini")
+
+
+def get_redis_url() -> str:
+    """Возвращает URL Redis (пустая строка если не задан)."""
+    return os.environ.get("REDIS_URL", "")
+
+
+def validate_settings() -> None:
+    """Проверяет типы и диапазоны критичных настроек.
+
+    Raises:
+        ValueError: с точным именем переменной и допустимым диапазоном.
+    """
+    # LLM_TIMEOUT_SECONDS > 0
+    raw = os.environ.get("LLM_TIMEOUT_SECONDS")
+    if raw is not None:
+        try:
+            val = float(raw)
+        except (ValueError, TypeError):
+            raise ValueError(f"LLM_TIMEOUT_SECONDS должно быть числом > 0, получено: {raw!r}") from None
+        if val <= 0:
+            raise ValueError(f"LLM_TIMEOUT_SECONDS должно быть > 0, получено: {val}")
+
+    # REQUEST_BUDGET_SECONDS > 0
+    raw = os.environ.get("REQUEST_BUDGET_SECONDS")
+    if raw is not None:
+        try:
+            val = float(raw)
+        except (ValueError, TypeError):
+            raise ValueError(f"REQUEST_BUDGET_SECONDS должно быть числом > 0, получено: {raw!r}") from None
+        if val <= 0:
+            raise ValueError(f"REQUEST_BUDGET_SECONDS должно быть > 0, получено: {val}")
+
+    # LLM_MAX_RETRIES >= 0, целое
+    raw = os.environ.get("LLM_MAX_RETRIES")
+    if raw is not None:
+        try:
+            val = int(raw)
+        except (ValueError, TypeError):
+            raise ValueError(f"LLM_MAX_RETRIES должно быть целым числом >= 0, получено: {raw!r}") from None
+        if val < 0:
+            raise ValueError(f"LLM_MAX_RETRIES должно быть >= 0, получено: {val}")
+
+    # LLM_RETRY_DELAY >= 0
+    raw = os.environ.get("LLM_RETRY_DELAY")
+    if raw is not None:
+        try:
+            val = float(raw)
+        except (ValueError, TypeError):
+            raise ValueError(f"LLM_RETRY_DELAY должно быть числом >= 0, получено: {raw!r}") from None
+        if val < 0:
+            raise ValueError(f"LLM_RETRY_DELAY должно быть >= 0, получено: {val}")
+
+    # CACHE_TTL_SECONDS >= 0, целое
+    raw = os.environ.get("CACHE_TTL_SECONDS")
+    if raw is not None:
+        try:
+            val = int(raw)
+        except (ValueError, TypeError):
+            raise ValueError(f"CACHE_TTL_SECONDS должно быть целым числом >= 0, получено: {raw!r}") from None
+        if val < 0:
+            raise ValueError(f"CACHE_TTL_SECONDS должно быть >= 0, получено: {val}")
