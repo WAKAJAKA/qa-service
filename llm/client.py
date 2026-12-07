@@ -131,6 +131,7 @@ async def ask_model(
                     )
                     if metrics_callback:
                         metrics_callback(attempt, max_retries_count, False, upstream_status, "invalid_response")
+                    inc_model_error()
                     raise ModelUnavailableError("неверная_структура_ответа")
                 cleaned = content.strip()
                 if not cleaned:
@@ -140,6 +141,7 @@ async def ask_model(
                     )
                     if metrics_callback:
                         metrics_callback(attempt, max_retries_count, False, upstream_status, "empty_response")
+                    inc_model_error()
                     raise ModelUnavailableError("пустой_ответ")
 
                 # Успешный ответ

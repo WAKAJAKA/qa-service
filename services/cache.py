@@ -12,7 +12,7 @@ from config.settings import (
     get_retry_delay,
 )
 from llm.prompt import SYSTEM_PROMPT
-from services.metrics import inc_cache_miss
+from services.metrics import inc_cache_hit, inc_cache_miss
 
 logger = logging.getLogger("qa_service")
 
@@ -137,6 +137,7 @@ def get_cached(question: str, context: str, req_id: str) -> tuple[str, str] | No
             if raw is not None:
                 answer, status = json.loads(raw)
                 logger.info("cache_hit(redis) req_id=%s", req_id)
+                inc_cache_hit()
                 return answer, status
         except Exception:
             pass
@@ -150,6 +151,7 @@ def get_cached(question: str, context: str, req_id: str) -> tuple[str, str] | No
             if (time.monotonic() - created_at) <= ttl:
                 _cache[key] = entry
                 logger.info("cache_hit req_id=%s", req_id)
+                inc_cache_hit()
                 return answer, status
     logger.info("cache_miss req_id=%s", req_id)
     inc_cache_miss()
