@@ -190,10 +190,10 @@ pytest
 Вы должны увидеть:
 
 ```
-31 passed
+55 passed
 ```
 
-Все 31 тест прошли — сервис работает корректно.
+Все 55 тестов прошли — сервис работает корректно.
 
 ### Шаг 11 — Проверьте стиль кода
 
@@ -334,9 +334,9 @@ curl -X POST http://127.0.0.1:8000/process \
 
 ## Тесты и проверка кода
 
-В проекте 31 модульный тест (вызов модели подменяется заглушкой, API-ключ не требуется):
+В проекте 55 модульных тестов (вызов модели подменяется заглушкой, API-ключ не требуется):
 
-### tests/test_qa.py — 22 теста
+### tests/test_qa.py — 46 тестов
 
 | № | Тест | Что проверяет |
 |---|------|---------------|
@@ -361,7 +361,23 @@ curl -X POST http://127.0.0.1:8000/process \
 | 19 | `test_empty_question` | question: "" → validation_error |
 | 20 | `test_empty_context_ok` | Пустой context → «Не знаю» |
 | 21 | `test_answer_exceeds_200_chars` | Ответ > 200 символов → degraded |
-| 22 | `test_mock_transport_unprotected_paths` | GET / и /docs без авторизации |
+| 22 | `test_cache_hit_repeated_request` | Повторный запрос → ответ из кэша |
+| 23 | `test_cache_key_no_newline_collision` | Ключи кэша не коллидуют на \n |
+| 24 | `test_cache_miss_on_system_prompt_change` | Смена SYSTEM_PROMPT → кэш промах |
+| 25 | `test_cache_ttl_zero_disables_cache` | CACHE_TTL_SECONDS=0 → кэш отключён |
+| 26 | `test_cache_multithreaded_race_no_exception` | Многопоточный доступ без исключений |
+| 27 | `test_missing_question_field` | Отсутствующее question → 400 |
+| 28 | `test_extra_field` | Лишнее поле → 400 |
+| 29 | `test_question_min_length_boundary` | question < 3 символов → 400 |
+| 30 | `test_question_max_length_boundary` | question > 2000 символов → 400 |
+| 31 | `test_question_spaces_reduce_length` | question с пробелами → 400 |
+| 32 | `test_question_valid_min_length` | question ровно 3 символа → 200 |
+| 33 | `test_question_valid_max_length` | question ровно 2000 символов → 200 |
+| 34 | `test_context_max_length_boundary` | context ровно 4000 символов → 200 |
+| 35 | `test_context_exceeds_max_length` | context > 4000 → 400 |
+| 36 | `test_mock_transport_unprotected_paths` | GET / и /docs без авторизации |
+| 37 | `test_invalid_content_in_model_response` (5 вариантов) | Невалидный content → degraded |
+| 38–42 | `test_validate_settings_invalid_env` (5 вариантов) | Невалидные env-переменные → ValueError |
 
 ### tests/test_new_features.py — 9 тестов
 
@@ -401,7 +417,7 @@ qa-service/
 │   ├── pipeline.py     # Основной пайплайн обработки
 │   └── postprocess.py  # Очистка и обрезка ответа
 ├── tests/              # Автотесты на pytest
-│   ├── test_qa.py      # 22 основных теста
+│   ├── test_qa.py      # 46 основных теста
 │   └── test_new_features.py  # 9 тестов (auth, rate-limit, Redis)
 ├── web/                # HTML-страница веб-интерфейса
 ├── conftest.py         # Глобальные настройки pytest
