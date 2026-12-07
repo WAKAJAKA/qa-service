@@ -2,31 +2,171 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import asyncio
+import json
 import logging
+import logging.handlers
+import time
 import uuid
+from collections import defaultdict
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from config.settings import get_log_level
+from config.settings import (
+    get_llm_max_concurrent,
+    get_log_file_backup_count,
+    get_log_file_max_bytes,
+    get_log_level,
+    get_rate_limit_requests,
+    get_rate_limit_window_seconds,
+    get_request_budget_seconds,
+    get_service_api_key,
+)
+from services.metrics import format_metrics, inc_fallback, inc_model_error, inc_model_ok, inc_requests
 from services.pipeline import run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# ---------------------------------------------------------------------------
+# Настройки авторизации / rate-limit / concurrency
+# ---------------------------------------------------------------------------
+
+_service_api_key = get_service_api_key()
+_llm_semaphore = None
+_rate_limit_requests = get_rate_limit_requests()
+_rate_limit_window = get_rate_limit_window_seconds()
+# { client_key: [timestamp, ...] }
+_rate_limit_buckets: dict[str, list[float]] = defaultdict(list)
+_rate_limit_lock = None
+
+
+def _get_semaphore():
+    """Ленивая инициализация semaphore для LLM."""
+    global _llm_semaphore
+    if _llm_semaphore is None:
+        _llm_semaphore = asyncio.Semaphore(get_llm_max_concurrent())
+    return _llm_semaphore
+
+
+def _get_rate_limit_lock():
+    """Ленивая инициализация asyncio.Lock для rate-limit."""
+    global _rate_limit_lock
+    if _rate_limit_lock is None:
+        _rate_limit_lock = asyncio.Lock()
+    return _rate_limit_lock
+
+
+async def _check_rate_limit(client_key: str) -> bool:
+    """Возвращает True если запрос проходит лимит, False если нужно отклонить (429)."""
+    now = time.monotonic()
+    lock = _get_rate_limit_lock()
+    async with lock:
+        bucket = _rate_limit_buckets[client_key]
+        # Удаляем старые записи за пределами окна
+        cutoff = now - _rate_limit_window
+        while bucket and bucket[0] < cutoff:
+            bucket.pop(0)
+        if len(bucket) >= _rate_limit_requests:
+            return False
+        bucket.append(now)
+        return True
+
+
+# ---------------------------------------------------------------------------
+# JSON-форматтер
+# ---------------------------------------------------------------------------
+
+
+class _JSONFormatter(logging.Formatter):
+    """Форматирует записи логов в JSON."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        msg_dict = {
+            "timestamp": self.formatTime(record),
+            "level": record.levelname,
+            "message": record.getMessage(),
+            "logger": record.name,
+            "module": record.module,
+            "function": record.funcName,
+            "line": record.lineno,
+        }
+        # Добавляем дополнительные поля из record
+        for extra_key in ("req_id", "duration_ms", "llm_duration_ms", "upstream_status", "retries", "cache_hit"):
+            if hasattr(record, extra_key):
+                msg_dict[extra_key] = getattr(record, extra_key)
+
+        return json.dumps(msg_dict, ensure_ascii=False)
+
+
+class _ContextFilter(logging.Filter):
+    """Добавляет req_id ко всем записям логов."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, "req_id"):
+            record.req_id = ""
+        return True
+
+
+# ── Настройка логирования ─────────────────────────────────────────────────────
+
+_log_max_bytes = get_log_file_max_bytes()
+_log_backup_count = get_log_file_backup_count()
+
 logging.basicConfig(
     level=getattr(logging, get_log_level().upper(), logging.INFO),
-    format="%(asctime)s %(levelname)s %(message)s",
     handlers=[
         logging.StreamHandler(),
-        logging.FileHandler(BASE_DIR / "qa_service.log", encoding="utf-8"),
+        logging.handlers.RotatingFileHandler(
+            BASE_DIR / "qa_service.log",
+            maxBytes=_log_max_bytes,
+            backupCount=_log_backup_count,
+            encoding="utf-8",
+        ),
     ],
 )
+
+# JSON-форматтер поверх root-логгера
+_root_logger = logging.getLogger()
+_root_logger.handlers.clear()
+_root_logger.addHandler(logging.StreamHandler())
+_root_logger.addHandler(
+    logging.handlers.RotatingFileHandler(
+        BASE_DIR / "qa_service.log",
+        maxBytes=_log_max_bytes,
+        backupCount=_log_backup_count,
+        encoding="utf-8",
+    )
+)
+for handler in _root_logger.handlers:
+    handler.setFormatter(_JSONFormatter())
+
+_root_logger.addFilter(_ContextFilter())
+
 logger = logging.getLogger("qa_service")
 
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    budget = get_request_budget_seconds()
+    application.state.http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout=budget, connect=5.0),
+    )
+    logger.info("http_client создан budget=%.0fs", budget)
+    yield
+    client = application.state.http_client
+    await client.aclose()
+    logger.info("http_client закрыт")
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="QA Service",
     description=(
         "Сервис отвечает на вопросы строго по переданному контексту "
@@ -36,6 +176,11 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Инициализация http_client для TestClient (TestClient не запускает lifespan)
+app.state.http_client = httpx.AsyncClient(
+    timeout=httpx.Timeout(timeout=30, connect=5.0),
+)
+
 
 class QARequest(BaseModel):
     """Тело запроса к /process."""
@@ -43,11 +188,14 @@ class QARequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(
+        min_length=3,
+        max_length=2000,
         description=("Вопрос пользователя. Строка от 3 до 2000 символов. Пробелы по краям обрезаются."),
         examples=["Какой адрес электронной почты у отдела продаж?"],
     )
-    context: str | None = Field(
+    context: str = Field(
         default="",
+        max_length=4000,
         description=("Справочный текст для формирования ответа. Максимум 4000 символов. Может быть пустым."),
         examples=[("Отдел продаж: sales@example.com\nОтдел поддержки: support@example.com")],
     )
@@ -55,12 +203,11 @@ class QARequest(BaseModel):
     @field_validator("question", mode="before")
     @classmethod
     def validate_question(cls, value: object) -> str:
+        if value is None:
+            raise ValueError("question не может быть null")
         if not isinstance(value, str):
-            raise TypeError("question должен быть строкой")
-        cleaned = value.strip()
-        if len(cleaned) < 3 or len(cleaned) > 2000:
-            raise ValueError("question должен быть от 3 до 2000 символов")
-        return cleaned
+            raise ValueError("question должен быть строкой")
+        return value.strip()
 
     @field_validator("context", mode="before")
     @classmethod
@@ -68,10 +215,57 @@ class QARequest(BaseModel):
         if value is None:
             return ""
         if not isinstance(value, str):
-            raise TypeError("context должен быть строкой")
-        if len(value) > 4000:
-            raise ValueError("context не должен превышать 4000 символов")
+            raise ValueError("context должен быть строкой")
         return value.strip()
+
+
+# ── Middleware: авторизация ──────────────────────────────────────────────────
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    """Проверяет SERVICE_API_KEY через заголовок X-Service-Key.
+    Если ключ не задан — пропускает все запросы.
+    """
+    if _service_api_key:
+        key = request.headers.get("X-Service-Key", "")
+        if key != _service_api_key:
+            req_id = uuid.uuid4().hex[:12]
+            logger.warning("неавторизованный_запрос req_id=%s path=%s", req_id, request.url.path)
+            return JSONResponse(
+                status_code=401,
+                content={"error": "Неверный ключ авторизации.", "status": "unauthorized"},
+            )
+    return await call_next(request)
+
+
+# ── Middleware: rate limit ───────────────────────────────────────────────────
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    """Ограничивает число запросов на клиента за окно времени.
+    Работает только когда SERVICE_API_KEY задан.
+    """
+    if _service_api_key:
+        # Клиент определяется по X-Service-Key, иначе по IP
+        client_key = request.headers.get("X-Service-Key", request.client.host) if request.client else "unknown"
+        allowed = await _check_rate_limit(client_key)
+        if not allowed:
+            req_id = uuid.uuid4().hex[:12]
+            logger.warning("rate_limit_превышен req_id=%s client=%s", req_id, client_key)
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": "Слишком много запросов. Попробуйте позже.",
+                    "status": "rate_limited",
+                },
+                headers={"Retry-After": str(_rate_limit_window)},
+            )
+    return await call_next(request)
+
+
+# ── Middleware: логирование ──────────────────────────────────────────────────
 
 
 @app.middleware("http")
@@ -81,6 +275,23 @@ async def request_logging_middleware(request: Request, call_next):
     if request.url.path == "/process":
         logger.info("запрос_принят req_id=%s", req_id)
     return await call_next(request)
+
+
+# ── LLM concurrency limiter (обёртка над /process) ──────────────────────────
+
+
+@asynccontextmanager
+async def _llm_concurrency():
+    """Контекстный менеджер для ограничения одновременных вызовов LLM."""
+    sem = _get_semaphore()
+    await sem.acquire()
+    try:
+        yield
+    finally:
+        sem.release()
+
+
+# ── Exception handlers ───────────────────────────────────────────────────────
 
 
 @app.exception_handler(RequestValidationError)
@@ -96,6 +307,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
+# ── Models ───────────────────────────────────────────────────────────────────
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home() -> HTMLResponse:
     """Возвращает веб-интерфейс Q&A-сервиса."""
@@ -107,14 +321,19 @@ class QAResponse(BaseModel):
     """Успешный ответ."""
 
     answer: str = Field(description="Ответ на вопрос или «Не знаю»")
-    status: str = Field(description='Статус: "ok" — успешно, "degraded" — модель недоступна')
+    status: Literal["ok", "degraded"] = Field(description='Статус: "ok" — успешно, "degraded" — модель недоступна')
 
 
 class ErrorResponse(BaseModel):
     """Ошибка."""
 
     error: str = Field(description="Описание ошибки")
-    status: str = Field(description='Всегда "validation_error" или "error"')
+    status: Literal["validation_error", "error"] = Field(
+        description='Статус: "validation_error" — ошибка валидации, "error" — внутренняя ошибка'
+    )
+
+
+# ── Endpoints ────────────────────────────────────────────────────────────────
 
 
 @app.post(
@@ -138,23 +357,55 @@ class ErrorResponse(BaseModel):
         "Если модель недоступна — статус «degraded» с fallback-сообщением."
     ),
 )
-async def process(payload: QARequest, request: Request) -> JSONResponse:
+async def process(payload: QARequest, request: Request) -> QAResponse | ErrorResponse:
     req_id = getattr(request.state, "req_id", uuid.uuid4().hex[:12])
-    try:
-        answer, status = await run_pipeline(
-            question=payload.question,
-            context=payload.context or "",
-            req_id=req_id,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.error("внутренняя_ошибка req_id=%s error=%s", req_id, exc)
-        return JSONResponse(
-            status_code=500,
-            content={"error": "Внутренняя ошибка сервиса.", "status": "error"},
-        )
+    http_client = request.app.state.http_client
+    start = time.monotonic()
 
-    logger.info("результат_отдан req_id=%s", req_id)
-    return JSONResponse(
-        status_code=200,
-        content={"answer": answer, "status": status},
+    # Ограничиваем одновременные вызовы LLM
+    async with _llm_concurrency():
+        try:
+            answer, status, metrics = await run_pipeline(
+                question=payload.question,
+                context=payload.context or "",
+                req_id=req_id,
+                http_client=http_client,
+            )
+        except Exception as exc:  # noqa: BLE001
+            duration_ms = (time.monotonic() - start) * 1000
+            inc_requests(duration_ms=duration_ms)
+            logger.error(
+                "внутренняя_ошибка req_id=%s error=%s",
+                req_id,
+                exc,
+                extra={"duration_ms": duration_ms},
+            )
+            return ErrorResponse(error="Внутренняя ошибка сервиса.", status="error")
+
+    duration_ms = (time.monotonic() - start) * 1000
+    inc_requests(total=1, duration_ms=duration_ms)
+
+    if status == "ok":
+        inc_model_ok()
+    else:
+        inc_model_error()
+        inc_fallback()
+
+    logger.info(
+        "результат_отдан req_id=%s",
+        req_id,
+        extra={
+            "duration_ms": metrics.get("duration_ms"),
+            "llm_duration_ms": metrics.get("llm_duration_ms"),
+            "upstream_status": metrics.get("upstream_status"),
+            "retries": metrics.get("retries"),
+            "cache_hit": metrics.get("cache_hit"),
+        },
     )
+    return QAResponse(answer=answer, status=status)
+
+
+@app.get("/metrics")
+async def metrics_endpoint() -> JSONResponse:
+    """Возвращает метрики в Prometheus exposition format."""
+    return JSONResponse(content={"metrics_text": format_metrics()})

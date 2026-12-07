@@ -8,3 +8,8 @@ ignore = ["E501", "E402", "BLE001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["api", "config", "llm", "services"]
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

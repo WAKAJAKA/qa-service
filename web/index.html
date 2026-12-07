@@ -201,8 +201,9 @@
             <h1>Тестовый пульт Q&A-сервиса поддержки</h1>
             <p>
                 В боевой системе текст базы знаний подставляется автоматически, а здесь
-                вы можете вручную проверить работу API: сервис отвечает строго по
-                приложенному контексту и не выдумывает факты (если ответа нет — вернёт «Не знаю»).
+                вы можете вручную проверить работу API: сервис передаёт модели
+                приложенный контекст и отвечает по нему (LLM-модель может допускать ошибки;
+                если ответа в контексте нет — вернёт «Не знаю»).
             </p>
         </section>
 
@@ -230,7 +231,7 @@
             </div>
             <textarea id="context"
                 placeholder="Вставьте фрагмент инструкции или правил, откуда брать ответ (без текста сервис ответит «Не знаю»)..."></textarea>
-            <p class="hint">До 4000 символов. Проверяет, что модель берёт факты только отсюда.</p>
+            <p class="hint">До 4000 символов. Проверяет, что модель берёт факты только отсюда. При успешном ответе покажет подтверждающий фрагмент.</p>
 
             <button id="submit-btn" class="btn-submit" type="submit">Получить ответ</button>
         </form>
@@ -241,6 +242,13 @@
                 <span id="status-badge" class="badge">ожидание</span>
             </div>
             <p id="answer-text" class="answer-text">Введите вопрос или выберите сценарий выше.</p>
+
+            <div id="context-fragment" style="display:none; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e5e7eb;">
+                <div style="font-size: 12px; font-weight: 600; color: #6b7280; margin-bottom: 4px;">
+                    Подтверждающий фрагмент контекста:
+                </div>
+                <pre id="context-fragment-text" style="margin: 0; font-size: 13px; color: #374151; white-space: pre-wrap; background: #f3f4f6; padding: 8px 10px; border-radius: 6px; max-height: 120px; overflow-y: auto;"></pre>
+            </div>
         </section>
     </main>
 
@@ -253,6 +261,8 @@
         const submitBtn = document.getElementById("submit-btn");
         const answerText = document.getElementById("answer-text");
         const statusBadge = document.getElementById("status-badge");
+        const contextFragment = document.getElementById("context-fragment");
+        const contextFragmentText = document.getElementById("context-fragment-text");
 
         function updateCounters() {
             const qLen = questionInput.value.trim().length;
@@ -282,22 +292,65 @@
             updateCounters();
         });
 
+        // Бюджет времени на клиенте совпадает с LLM_TIMEOUT_SECONDS на сервере (по умолчанию 15 с).
+        const CLIENT_TIMEOUT_SECONDS = 20;
+
+        function validateForm() {
+            const qLen = questionInput.value.trim().length;
+            const cLen = contextInput.value.length;
+
+            if (qLen < 3 || qLen > 2000) {
+                answerText.textContent = "Вопрос должен содержать от 3 до 2000 символов.";
+                statusBadge.textContent = "validation_error";
+                statusBadge.className = "badge status-error";
+                return false;
+            }
+            if (cLen > 4000) {
+                answerText.textContent = "Контекст не должен превышать 4000 символов.";
+                statusBadge.textContent = "validation_error";
+                statusBadge.className = "badge status-error";
+                return false;
+            }
+            return true;
+        }
+
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
+
+            if (!validateForm()) {
+                return;
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_SECONDS * 1000);
+
             submitBtn.disabled = true;
             statusBadge.className = "badge";
             statusBadge.textContent = "загрузка...";
             answerText.textContent = "Думаю над ответом...";
+            contextFragment.style.display = "none";
 
             try {
                 const response = await fetch("/process", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                        question: questionInput.value,
-                        context: contextInput.value,
+                        question: questionInput.value.trim(),
+                        context: contextInput.value.trim(),
                     }),
+                    signal: controller.signal,
                 });
+
+                // Проверяем, что ответ — JSON
+                const contentType = response.headers.get("content-type") || "";
+                if (!contentType.includes("application/json")) {
+                    const text = await response.text();
+                    statusBadge.textContent = "invalid_response";
+                    statusBadge.className = "badge status-error";
+                    answerText.textContent = "Сервер вернул ответ не в формате JSON.";
+                    return;
+                }
+
                 const data = await response.json();
                 const status = data.status || "error";
                 statusBadge.textContent = status;
@@ -311,11 +364,27 @@
                 }
 
                 answerText.textContent = data.answer || data.error || "Нет ответа";
+
+                // Показываем подтверждающий фрагмент контекста при успешном ответе
+                if (status === "ok" && contextInput.value.trim()) {
+                    contextFragmentText.textContent = contextInput.value.trim();
+                    contextFragment.style.display = "block";
+                } else {
+                    contextFragment.style.display = "none";
+                }
             } catch (err) {
-                statusBadge.textContent = "network_error";
-                statusBadge.className = "badge status-error";
-                answerText.textContent = "Не удалось связаться с сервером.";
+                if (err.name === "AbortError") {
+                    statusBadge.textContent = "timeout";
+                    statusBadge.className = "badge status-error";
+                    answerText.textContent =
+                        `Превышено время ожидания (${CLIENT_TIMEOUT_SECONDS} с). Попробуйте ещё раз.`;
+                } else {
+                    statusBadge.textContent = "network_error";
+                    statusBadge.className = "badge status-error";
+                    answerText.textContent = "Не удалось связаться с сервером.";
+                }
             } finally {
+                clearTimeout(timeoutId);
                 submitBtn.disabled = false;
             }
         });
