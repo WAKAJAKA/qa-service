@@ -16,7 +16,7 @@ from typing import Literal
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from config.settings import (
@@ -395,7 +395,10 @@ async def process(payload: QARequest, request: Request) -> QAResponse | ErrorRes
     return QAResponse(answer=answer, status=status)
 
 
-@app.get("/metrics")
-async def metrics_endpoint() -> JSONResponse:
+@app.get("/metrics", response_class=PlainTextResponse)
+async def metrics_endpoint() -> PlainTextResponse:
     """Возвращает метрики в Prometheus exposition format."""
-    return JSONResponse(content={"metrics_text": format_metrics()})
+    return PlainTextResponse(
+        content=format_metrics(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )

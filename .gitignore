@@ -6,4 +6,4 @@ __pycache__/
 .ruff_cache/
 *.log
 .gigacode_vsc/
-project_dump.txt
+project_dump*.txt
