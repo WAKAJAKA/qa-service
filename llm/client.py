@@ -53,7 +53,12 @@ def _should_retry(exc: BaseException) -> bool:
         return True
     return isinstance(
         exc,
-        (httpx.TimeoutException, httpx.RemoteProtocolError, ConnectionError, OSError),
+        (
+            httpx.TimeoutException
+            | httpx.RemoteProtocolError
+            | ConnectionError
+            | OSError
+        ),
     )
 
 
