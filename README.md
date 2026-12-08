@@ -81,7 +81,6 @@ source .venv/bin/activate
 
 ```bash
 pip install -r requirements.txt
-pip install pytest ruff
 ```
 
 Это установит все библиотеки, нужные для работы проекта, тестов и проверки кода.
@@ -190,10 +189,10 @@ pytest
 Вы должны увидеть:
 
 ```
-55 passed
+58 passed
 ```
 
-Все 55 тестов прошли — сервис работает корректно.
+Все 58 тестов прошли — сервис работает корректно.
 
 ### Шаг 11 — Проверьте стиль кода
 
@@ -334,9 +333,9 @@ curl -X POST http://127.0.0.1:8000/process \
 
 ## Тесты и проверка кода
 
-В проекте 55 модульных тестов (вызов модели подменяется заглушкой, API-ключ не требуется):
+В проекте 58 модульных тестов (вызов модели подменяется заглушкой, API-ключ не требуется):
 
-### tests/test_qa.py — 46 тестов
+### tests/test_qa.py — 49 тестов
 
 | № | Тест | Что проверяет |
 |---|------|---------------|
@@ -378,6 +377,9 @@ curl -X POST http://127.0.0.1:8000/process \
 | 36 | `test_mock_transport_unprotected_paths` | GET / и /docs без авторизации |
 | 37 | `test_invalid_content_in_model_response` (5 вариантов) | Невалидный content → degraded |
 | 38–42 | `test_validate_settings_invalid_env` (5 вариантов) | Невалидные env-переменные → ValueError |
+| 43 | `test_corrupted_llm_response_empty_json` | Пустой JSON в ответе LLM → degraded |
+| 44 | `test_corrupted_llm_response_empty_choices` | Пустые choices в ответе LLM → degraded |
+| 45 | `test_missing_llm_api_key` | Отсутствие LLM_API_KEY → degraded |
 
 ### tests/test_new_features.py — 9 тестов
 
@@ -394,7 +396,6 @@ curl -X POST http://127.0.0.1:8000/process \
 | 9 | `test_redis_import_error_falls_back` | redis не установлен → fallback на in-memory |
 
 ```bash
-pip install pytest ruff
 ruff check .
 ruff format --check .
 pytest
@@ -417,7 +418,7 @@ qa-service/
 │   ├── pipeline.py     # Основной пайплайн обработки
 │   └── postprocess.py  # Очистка и обрезка ответа
 ├── tests/              # Автотесты на pytest
-│   ├── test_qa.py      # 46 основных теста
+│   ├── test_qa.py      # 49 основных теста
 │   └── test_new_features.py  # 9 тестов (auth, rate-limit, Redis)
 ├── web/                # HTML-страница веб-интерфейса
 ├── conftest.py         # Глобальные настройки pytest

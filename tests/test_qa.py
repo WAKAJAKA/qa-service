@@ -21,38 +21,6 @@ test_client = TestClient(app)
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
-class _MockAsyncClient:
-    """Mock httpx.AsyncClient для тестирования без реальных HTTP-вызовов."""
-
-    def __init__(self, post_handler):
-        self._post_handler = post_handler
-        self.aclosed = False
-        self.call_count = 0
-
-    async def post(self, url, headers=None, json=None, timeout=None):
-        self.call_count += 1
-        return await asyncio.get_event_loop().run_in_executor(None, self._post_handler, url, headers, json, timeout)
-
-    async def aclose(self):
-        self.aclosed = True
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        await self.aclose()
-
-
-def _mock_async_client_factory(post_handler):
-    """Возвращает класс-заменитель httpx.AsyncClient."""
-
-    class MockAsyncClient(_MockAsyncClient):
-        def __init__(self, *a, **kw):
-            super().__init__(post_handler)
-
-    return MockAsyncClient
-
-
 def _make_mock_http_client(post_handler):
     """Создаёт mock-клиент для патча app.state.http_client."""
 
@@ -84,8 +52,7 @@ def _make_mock_http_client(post_handler):
 def _patch_app_http_client(monkeypatch, post_handler):
     """Патчит app.state.http_client mock-клиентом."""
     mock_client = _make_mock_http_client(post_handler)
-    # Прямая запись в _state, чтобы State.__getattr__ её видел.
-    app.state._state["http_client"] = mock_client
+    monkeypatch.setitem(app.state._state, "http_client", mock_client)
     # ask_model проверяет LLM_API_KEY и LLM_BASE_URL; без них он сразу
     # raises ModelUnavailableError и не доходит до HTTP-вызова.
     monkeypatch.setenv("LLM_API_KEY", "test-key")
@@ -103,7 +70,7 @@ def test_valid_question_and_context(monkeypatch, caplog):
     caplog.set_level(logging.INFO)
 
     async def stub(system_prompt, user_prompt, req_id="", http_client=None, metrics_callback=None):
-        return "Возврат возможен в течение 14 дней.", {
+        return "Ответ: Возврат возможен в течение 14 дней.", {
             "llm_duration_ms": 0,
             "upstream_status": 200,
             "retries": 0,
@@ -176,6 +143,11 @@ def test_mock_transport_connect_error(monkeypatch):
     clear_cache()
     monkeypatch.delenv("SERVICE_API_KEY", raising=False)
 
+    async def mock_sleep(seconds):
+        pass
+
+    monkeypatch.setattr(asyncio, "sleep", mock_sleep)
+
     def post_handler(url, headers=None, json=None, timeout=None):
         raise httpx.ConnectError("connection refused")
 
@@ -192,6 +164,11 @@ def test_mock_transport_network_error(monkeypatch):
     clear_cache()
     monkeypatch.delenv("SERVICE_API_KEY", raising=False)
 
+    async def mock_sleep(seconds):
+        pass
+
+    monkeypatch.setattr(asyncio, "sleep", mock_sleep)
+
     def post_handler(url, headers=None, json=None, timeout=None):
         raise httpx.NetworkError("network error")
 
@@ -207,6 +184,11 @@ def test_mock_transport_timeout_exception(monkeypatch):
     """TimeoutException → degraded."""
     clear_cache()
     monkeypatch.delenv("SERVICE_API_KEY", raising=False)
+
+    async def mock_sleep(seconds):
+        pass
+
+    monkeypatch.setattr(asyncio, "sleep", mock_sleep)
 
     def post_handler(url, headers=None, json=None, timeout=None):
         raise httpx.TimeoutException("timeout")
@@ -432,9 +414,10 @@ def test_answer_exceeds_200_chars(monkeypatch, caplog):
 # ── Cache tests ───────────────────────────────────────────────────────────────
 
 
-def test_cache_hit_repeated_request(monkeypatch):
+def test_cache_hit_repeated_request(monkeypatch, caplog):
     """Повторный идентичный запрос (question + context) через /process — ответ из кэша."""
     clear_cache()
+    caplog.set_level(logging.INFO)
     call_count = [0]
 
     async def stub(system_prompt, user_prompt, req_id="", http_client=None, metrics_callback=None):
@@ -458,6 +441,7 @@ def test_cache_hit_repeated_request(monkeypatch):
         assert resp2.json()["status"] == "ok"
         # ask_model должен быть вызван ровно 1 раз
         assert call_count[0] == 1
+        assert "cache_hit" in caplog.text
 
 
 def test_cache_key_no_newline_collision():
@@ -536,7 +520,7 @@ def test_cache_ttl_zero_disables_cache(monkeypatch):
     monkeypatch.delenv("CACHE_TTL_SECONDS", raising=False)
 
 
-def test_cache_multithreaded_race_no_exception():
+def test_cache_multithreaded_race_no_exception(monkeypatch):
     """4–8 потоков одновременно вызывают get_cached на истёкшей записи — без исключений."""
     import threading
     import time as time_mod
@@ -553,8 +537,7 @@ def test_cache_multithreaded_race_no_exception():
     def fake_monotonic():
         return _fake_time[0]
 
-    original_monotonic = time_mod.monotonic
-    time_mod.monotonic = fake_monotonic
+    monkeypatch.setattr(time_mod, "monotonic", fake_monotonic)
 
     # Записываем в кэш (created_at = 999999.0)
     set_cached(question, context, "ответ", "ok")
@@ -581,9 +564,6 @@ def test_cache_multithreaded_race_no_exception():
         t.start()
     for t in threads:
         t.join()
-
-    # Восстанавливаем
-    time_mod.monotonic = original_monotonic
 
     assert not errors, f"Потоки выбросили исключения: {errors}"
     # Все результаты должны быть None (TTL истёк)
@@ -745,3 +725,50 @@ def test_validate_settings_invalid_env(monkeypatch, var_name, var_value):
 
     # Восстанавливаем: удаляем переменную
     monkeypatch.delenv(var_name, raising=False)
+
+
+# ── Corrupted LLM response and missing API key ───────────────────────────────
+
+
+def test_corrupted_llm_response_empty_json(monkeypatch):
+    """Повреждённый JSON ответа LLM (пустой объект {}) → degraded."""
+    clear_cache()
+    monkeypatch.delenv("SERVICE_API_KEY", raising=False)
+
+    def post_handler(url, headers=None, json=None, timeout=None):
+        return httpx.Response(200, json={})
+
+    _patch_app_http_client(monkeypatch, post_handler)
+
+    resp = test_client.post("/process", json={"question": "Тест?", "context": "Контекст"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "degraded"
+
+
+def test_corrupted_llm_response_empty_choices(monkeypatch):
+    """Повреждённый JSON ответа LLM (пустой список choices) → degraded."""
+    clear_cache()
+    monkeypatch.delenv("SERVICE_API_KEY", raising=False)
+
+    def post_handler(url, headers=None, json=None, timeout=None):
+        return httpx.Response(200, json={"choices": []})
+
+    _patch_app_http_client(monkeypatch, post_handler)
+
+    resp = test_client.post("/process", json={"question": "Тест?", "context": "Контекст"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "degraded"
+
+
+def test_missing_llm_api_key(monkeypatch):
+    """Отсутствующий LLM_API_KEY → статус degraded."""
+    clear_cache()
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+
+    resp = test_client.post("/process", json={"question": "Тест?", "context": "Контекст"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "degraded"

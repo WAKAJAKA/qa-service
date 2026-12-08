@@ -154,7 +154,7 @@ def test_rate_limit_without_auth_skipped(monkeypatch):
     """Без SERVICE_API_KEY rate limit не применяется."""
     monkeypatch.delenv("SERVICE_API_KEY", raising=False)
     # Перезагружаем модуль, чтобы middleware подхватил отсутствие ключа
-    _reload_main_module()
+    main_mod = _reload_main_module()
 
     async def stub(
         system_prompt,
@@ -167,9 +167,11 @@ def test_rate_limit_without_auth_skipped(monkeypatch):
     ):
         return "Ответ", {"llm_duration_ms": 0, "upstream_status": 200, "retries": 0}
 
+    tc = TestClient(main_mod.app)
+
     with patch.object(pipeline.client, "ask_model", stub):
         for _ in range(100):
-            resp = test_client.post("/process", json={"question": "Тест?", "context": "Контекст"})
+            resp = tc.post("/process", json={"question": "Тест?", "context": "Контекст"})
             assert resp.status_code == 200
 
 
@@ -178,7 +180,10 @@ def test_rate_limit_without_auth_skipped(monkeypatch):
 
 def test_redis_cache_get_set():
     """Проверяет, что при mock Redis get_cached/set_cached работают через Redis."""
+    import importlib
     import sys as _sys
+
+    import services.cache as cache_module
 
     redis_backup = _sys.modules.pop("redis", None)
 
@@ -195,10 +200,8 @@ def test_redis_cache_get_set():
         _sys.modules["redis"] = mock_redis_module
         os.environ["REDIS_URL"] = "redis://localhost:6379"
 
-        # Убираем services.cache из кэша, чтобы импортировать заново
-        _sys.modules.pop("services.cache", None)
-
-        import services.cache as cache_module
+        # Перезагружаем services.cache, чтобы он подхватил mock Redis
+        cache_module = importlib.reload(cache_module)
 
         # _redis_available становится True после первого вызова _init_redis()
         result = cache_module.get_cached("q1", "ctx1", "req-1")
@@ -222,6 +225,10 @@ def test_redis_cache_get_set():
         if redis_backup:
             _sys.modules["redis"] = redis_backup
         os.environ.pop("REDIS_URL", None)
+        # Восстанавливаем исходный модуль
+        import services.cache as _cache_mod
+
+        importlib.reload(_cache_mod)
 
 
 def test_redis_unavailable_falls_back_to_memory():
@@ -243,21 +250,21 @@ def test_redis_unavailable_falls_back_to_memory():
     cache_module.clear_cache()
 
 
-def test_redis_import_error_falls_back():
+def test_redis_import_error_falls_back(monkeypatch):
     """Если пакет redis не установлен — graceful fallback на in-memory."""
+    import importlib
     import sys as _sys
+
+    import services.cache as cache_module
 
     redis_backup = _sys.modules.pop("redis", None)
 
     try:
-        # Убираем redis из sys.modules (имитируем отсутствие пакета)
-        _sys.modules.pop("redis", None)
-        os.environ["REDIS_URL"] = "redis://localhost:6379"
+        monkeypatch.setitem(sys.modules, "redis", None)
+        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379")
 
-        # Убираем services.cache из кэша
-        _sys.modules.pop("services.cache", None)
-
-        import services.cache as cache_module
+        # Перезагружаем services.cache, чтобы он подхватил отсутствие redis
+        cache_module = importlib.reload(cache_module)
 
         assert cache_module._redis_available is False
 
@@ -268,3 +275,7 @@ def test_redis_import_error_falls_back():
         os.environ.pop("REDIS_URL", None)
         if redis_backup:
             _sys.modules["redis"] = redis_backup
+        # Восстанавливаем исходный модуль
+        import services.cache as _cache_mod
+
+        importlib.reload(_cache_mod)

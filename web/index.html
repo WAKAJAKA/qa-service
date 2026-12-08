@@ -231,7 +231,7 @@
             </div>
             <textarea id="context"
                 placeholder="Вставьте фрагмент инструкции или правил, откуда брать ответ (без текста сервис ответит «Не знаю»)..."></textarea>
-            <p class="hint">До 4000 символов. Проверяет, что модель берёт факты только отсюда. При успешном ответе покажет подтверждающий фрагмент.</p>
+            <p class="hint">До 4000 символов. Проверяет, что модель берёт факты только отсюда. При успешном ответе покажет весь переданный контекст.</p>
 
             <button id="submit-btn" class="btn-submit" type="submit">Получить ответ</button>
         </form>
@@ -245,7 +245,7 @@
 
             <div id="context-fragment" style="display:none; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e5e7eb;">
                 <div style="font-size: 12px; font-weight: 600; color: #6b7280; margin-bottom: 4px;">
-                    Подтверждающий фрагмент контекста:
+                    Переданный контекст:
                 </div>
                 <pre id="context-fragment-text" style="margin: 0; font-size: 13px; color: #374151; white-space: pre-wrap; background: #f3f4f6; padding: 8px 10px; border-radius: 6px; max-height: 120px; overflow-y: auto;"></pre>
             </div>
@@ -292,8 +292,8 @@
             updateCounters();
         });
 
-        // Бюджет времени на клиенте совпадает с LLM_TIMEOUT_SECONDS на сервере (по умолчанию 15 с).
-        const CLIENT_TIMEOUT_SECONDS = 20;
+        // Бюджет времени на клиенте совпадает с REQUEST_BUDGET_SECONDS на сервере (по умолчанию 35 с).
+        const CLIENT_TIMEOUT_SECONDS = 35;
 
         function validateForm() {
             const qLen = questionInput.value.trim().length;
@@ -344,7 +344,6 @@
                 // Проверяем, что ответ — JSON
                 const contentType = response.headers.get("content-type") || "";
                 if (!contentType.includes("application/json")) {
-                    const text = await response.text();
                     statusBadge.textContent = "invalid_response";
                     statusBadge.className = "badge status-error";
                     answerText.textContent = "Сервер вернул ответ не в формате JSON.";

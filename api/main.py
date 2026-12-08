@@ -209,9 +209,6 @@ class QARequest(BaseModel):
 
 # ── Middleware: авторизация ──────────────────────────────────────────────────
 
-
-# ── Middleware: авторизация ──────────────────────────────────────────────────
-
 # Эндпоинты, которые не требуют авторизации и rate-limit
 _UNPROTECTED_PATHS = frozenset(("/", "/docs", "/redoc", "/openapi.json"))
 

@@ -31,11 +31,13 @@ _redis_available = False
 def _init_redis() -> bool:
     """Попытка подключения к Redis. Возвращает True при успехе."""
     global _redis_client, _redis_available
-    if _redis_available:
-        return True
     redis_url = get_redis_url()
     if not redis_url:
+        _redis_available = False
+        _redis_client = None
         return False
+    if _redis_available:
+        return True
     try:
         import redis  # noqa: PLC0414 (опциональная зависимость)
     except ImportError:

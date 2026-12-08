@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import random
+import time
 
 import httpx
 
@@ -12,6 +13,7 @@ from config.settings import (
     get_max_retries,
     get_openai_project,
     get_request_budget_seconds,
+    get_retry_delay,
 )
 from services.metrics import inc_model_error, inc_model_ok, inc_model_timeout, inc_retries
 
@@ -56,8 +58,9 @@ def _should_retry(exc: BaseException) -> bool:
 
 
 def _compute_backoff(attempt: int) -> float:
-    """Экспоненциальный backoff с jitter: 2^attempt + random(0, 1)."""
-    return 2.0**attempt + random.random()
+    """Экспоненциальный backoff с jitter: base_delay * 2^attempt + random(0, 1)."""
+    base_delay = get_retry_delay()
+    return base_delay * (2.0**attempt) + random.random()
 
 
 async def ask_model(
@@ -110,9 +113,10 @@ async def ask_model(
         http_client = httpx.AsyncClient()
 
     last_exc: BaseException | None = None
-    _start_time = asyncio.get_event_loop().time()
+    _start_time = time.monotonic()
     upstream_status: int | None = None
     retry_count = 0
+    attempt = 0
 
     try:
         for attempt in range(1, max_retries_count + 1):
@@ -145,7 +149,7 @@ async def ask_model(
                     raise ModelUnavailableError("пустой_ответ")
 
                 # Успешный ответ
-                llm_duration_ms = (asyncio.get_event_loop().time() - _start_time) * 1000
+                llm_duration_ms = (time.monotonic() - _start_time) * 1000
                 if metrics_callback:
                     metrics_callback(attempt, max_retries_count, True, upstream_status, None)
                 inc_model_ok()
@@ -174,7 +178,7 @@ async def ask_model(
 
             # --- Проверка бюджета после запроса ---
             if attempt < max_retries_count and _should_retry(last_exc):
-                remaining = budget - (asyncio.get_event_loop().time() - _start_time)
+                remaining = budget - (time.monotonic() - _start_time)
                 if remaining <= 0:
                     logger.warning(
                         "бюджет_исчерпан req_id=%s attempt=%d/%d",
@@ -221,7 +225,7 @@ async def ask_model(
             else:
                 break
 
-        llm_duration_ms = (asyncio.get_event_loop().time() - _start_time) * 1000
+        llm_duration_ms = (time.monotonic() - _start_time) * 1000
         logger.warning(
             "попытки_исчерпаны req_id=%s attempt=%d/%d upstream_status=%s retries=%d duration_ms=%.0f",
             req_id,

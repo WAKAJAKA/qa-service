@@ -8,6 +8,7 @@ from llm import client
 from llm.client import ModelUnavailableError
 from llm.prompt import SYSTEM_PROMPT, build_user_prompt
 from services.cache import get_cached, set_cached
+from services.metrics import inc_fallback
 from services.postprocess import InternalError, is_dont_know, postprocess
 
 logger = logging.getLogger("qa_service")
@@ -81,6 +82,7 @@ async def run_pipeline(
     except ModelUnavailableError as exc:
         logger.error("вызов_модели req_id=%s event=%s", req_id, exc)
         metrics["duration_ms"] = (time.monotonic() - start) * 1000
+        inc_fallback()
         return FALLBACK_ANSWER, "degraded", metrics
 
     # Обновляем метрики из LLM-клиента
@@ -94,6 +96,7 @@ async def run_pipeline(
         answer = postprocess(raw_answer)
     except InternalError as exc:
         logger.error("постобработка_ошибка req_id=%s error=%s", req_id, exc)
+        inc_fallback()
         return FALLBACK_ANSWER, "degraded", metrics
 
     if not is_dont_know(answer):
